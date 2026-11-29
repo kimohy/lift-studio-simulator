@@ -1635,7 +1635,7 @@ body.paused #viewport {
 }
 
 .game-active:has(.voice-panel:not([hidden])) #viewport {
-  height: calc(100svh - 365px);
+  height: clamp(460px, calc(100svh - 172px), 860px);
 }
 
 /* Fullscreen */
@@ -2583,7 +2583,7 @@ body.game-fullscreen .game-tools .fullscreen-only {
   #game-target {
     bottom: 20px;
     left: 176px;
-    right: 16px;
+    right: 176px;
     transform: none;
     width: auto;
     max-width: none;
@@ -2699,6 +2699,10 @@ body.game-fullscreen .game-tools .fullscreen-only {
   .game-active #viewport {
     height: calc(100dvh - 130px);
     min-height: 420px;
+  }
+  .game-active:has(.voice-panel:not([hidden])) #viewport {
+    height: calc(100dvh - 208px);
+    min-height: 360px;
   }
   .motion-stats {
     padding: 12px;
@@ -2849,10 +2853,20 @@ body.game-fullscreen .game-tools .fullscreen-only {
     font-size: 12px;
     padding: 9px 11px;
   }
+  .game-minimap-wrap {
+    bottom: 72px;
+    right: 12px;
+    padding: 5px;
+  }
+  #game-minimap {
+    width: 96px;
+    height: 96px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   * {
+    animation: none !important;
     transition: none !important;
     scroll-behavior: auto !important;
   }
@@ -3206,6 +3220,7 @@ body:not(.show-simulator-backend) .simulator-backend {
     grid-template-columns: 1fr;
   }
   .game-tools {
+    top: 52px;
     max-width: calc(100% - 24px);
   }
 }

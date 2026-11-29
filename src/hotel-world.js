@@ -11,6 +11,7 @@ export const EXECUTIVE_LOUNGE_FLOORS = Object.freeze([9, 10]); // 5F (Junior Exe
 export class HotelWorld {
   constructor() {
     this.obstacles = [];
+    this.obstaclesByFloor = new Map();
     this.cinemaGateOpen = false;
     this.openRooms = new Set();
   }
@@ -29,7 +30,12 @@ export class HotelWorld {
   isWalkInGuestArea(x, z, floor) {
     if (!Number.isInteger(floor) || floor < 6 || floor > 14) return false;
     // West Wing Executive Club Lounge (exclusively on 5F–6F next to Executive Suites)
-    if (EXECUTIVE_LOUNGE_FLOORS.includes(floor) && inside(x, z, -9.35, -2.28, 1.5, 7.55)) return true;
+    if (
+      EXECUTIVE_LOUNGE_FLOORS.includes(floor) &&
+      (inside(x, z, -9.35, -2.68, 1.5, 7.55) || inside(x, z, -2.72, -2.28, 1.8, 2.9))
+    ) {
+      return true;
+    }
     if (floor === 14) return false;
     if (floor === 13) {
       return (
@@ -63,7 +69,14 @@ export class HotelWorld {
   }
 
   addObstacle(floor, minX, maxX, minZ, maxZ) {
-    this.obstacles.push({ floor, minX, maxX, minZ, maxZ });
+    const obs = { floor, minX, maxX, minZ, maxZ };
+    this.obstacles.push(obs);
+    let list = this.obstaclesByFloor.get(floor);
+    if (!list) {
+      list = [];
+      this.obstaclesByFloor.set(floor, list);
+    }
+    list.push(obs);
   }
 
   isRamp(x, z, nearY = null) {
@@ -129,7 +142,8 @@ export class HotelWorld {
     if (this.isMallArea(x, z, floor)) return true;
     if (this.isWalkInGuestArea(x, z, floor)) return true;
     // Repurposed Hotel West Wing Lounges (formerly escalator wing)
-    if (floor <= 5 && inside(x, z, -11.4, -2.28, 1.45, 8.0)) return true;
+    if (floor === 5 && inside(x, z, -11.4, -2.28, 1.45, 8.0)) return true;
+    if (floor < 5 && inside(x, z, -10.65, -2.28, 1.45, 8.0)) return true;
     if (floor > 5) return false;
     return (
       inside(x, z, 7.5, 10.5, 2, 8) ||
@@ -164,7 +178,8 @@ export class HotelWorld {
       // On 1F & parking, doorway along z = 8.0 is at x ∈ [-7.85, -5.75]
       return inside(x, z, -7.85, -5.75, 7.7, 8.25);
     }
-    if (floor <= 5 && inside(x, z, -11.4, -2.28, 1.45, 8.0)) return true;
+    if (floor === 5 && inside(x, z, -11.4, -2.28, 1.45, 8.0)) return true;
+    if (floor < 5 && inside(x, z, -10.65, -2.28, 1.45, 8.0)) return true;
     if (inside(x, z, -2.28, 2.28, 3.42, 8.3)) return true;
     if (floor < 5) {
       const front = floor % 2 === 0;
@@ -204,10 +219,10 @@ export class HotelWorld {
     const y = candidates.sort((a, b) => Math.abs(a - nearY) - Math.abs(b - nearY))[0];
     if (y === undefined || Math.abs(y - nearY) > 0.08) return null;
     const level = Math.round(y / 3.5) + 5;
+    const floorObstacles = this.obstaclesByFloor.get(level) ?? [];
     if (
-      this.obstacles.some(
+      floorObstacles.some(
         (o) =>
-          o.floor === level &&
           Math.abs(y - (level - 5) * 3.5) < 0.15 &&
           inside(x, z, o.minX - 0.2, o.maxX + 0.2, o.minZ - 0.2, o.maxZ + 0.2)
       )

@@ -84,7 +84,8 @@ export class HotelAnnouncements {
     if (c) {
       this.tune(c);
       if (c.state === 'open') {
-        c.dwell = this.enabled && this.extendDoorTiming ? Math.max(c.dwell, 9) : Math.min(c.dwell, 3);
+        const targetDwell = c.effectiveDwellSeconds ?? (this.enabled && this.extendDoorTiming ? 9 : 3);
+        c.dwell = this.enabled && this.extendDoorTiming ? Math.max(c.dwell, targetDwell) : Math.min(c.dwell, targetDwell);
       }
     }
   }
@@ -97,13 +98,20 @@ export class HotelAnnouncements {
     if (on) {
       this.onStatus('AI로 제작한 고정 안내 음성입니다.');
       if (c.state === 'open' && this.extendDoorTiming) {
-        c.dwell = Math.max(c.dwell, 9);
+        c.dwell = Math.max(c.dwell, c.effectiveDwellSeconds ?? 9);
       }
       this.announce('welcome', pair('환영합니다.', 'Welcome aboard.'));
     }
   }
 
   reset(c) {
+    this.clear();
+    this.tune(c);
+    this.previous = this.snapshot(c);
+  }
+
+  switchController(c) {
+    if (!c) return;
     this.clear();
     this.tune(c);
     this.previous = this.snapshot(c);
@@ -220,7 +228,7 @@ export class HotelAnnouncements {
       return;
     }
     if (c.state === 'open' && old.state !== 'open' && this.extendDoorTiming) {
-      c.dwell = Math.max(c.dwell, 9);
+      c.dwell = Math.max(c.dwell, c.effectiveDwellSeconds ?? 9);
     }
     if (c.stops.length > old.stops) {
       const floor = floorPhrase(c.floor);

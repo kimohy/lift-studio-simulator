@@ -78,11 +78,11 @@ export class WalkingPlayer {
   }
 
   inDoorway() {
-    return Math.abs(this.x) < 0.45 && this.z > 0.6 && this.z < 1.4;
+    return Math.abs(this.x) < 0.45 && this.z > 0.68 && this.z < 1.4;
   }
 
   mallDoorwayCar() {
-    if (this.z <= MALL_LIFT_Z + 0.8 || this.z >= MALL_LIFT_Z + 1.62) return null;
+    if (this.z <= MALL_LIFT_Z + 0.87 || this.z >= MALL_LIFT_Z + 1.5) return null;
     if (Math.abs(this.x - MALL_LIFT_X) < 0.5) return 'A';
     if (Math.abs(this.x - MALL_LIFT_2_X) < 0.5) return 'B';
     return null;
@@ -117,10 +117,11 @@ export class WalkingPlayer {
     const activeMc = this.activeMallCar === 'B' ? mcB : mcA;
     const activeAligned = Boolean(activeMc && activeMc.aligned() && activeMc.floor === this.floor);
 
+    const doorMaxZ = MALL_LIFT_Z + 1.45 + 1e-6;
     const inCarACabin = Math.abs(x - MALL_LIFT_X) <= 1.0 && z >= MALL_LIFT_Z - 0.85 && z <= MALL_LIFT_Z + 0.85;
-    const inCarADoor = Math.abs(x - MALL_LIFT_X) <= 0.45 && z > MALL_LIFT_Z + 0.85 && z <= MALL_LIFT_Z + 1.62;
+    const inCarADoor = Math.abs(x - MALL_LIFT_X) <= 0.45 && z > MALL_LIFT_Z + 0.85 && z <= doorMaxZ;
     const inCarBCabin = Math.abs(x - MALL_LIFT_2_X) <= 1.0 && z >= MALL_LIFT_Z - 0.85 && z <= MALL_LIFT_Z + 0.85;
-    const inCarBDoor = Math.abs(x - MALL_LIFT_2_X) <= 0.45 && z > MALL_LIFT_Z + 0.85 && z <= MALL_LIFT_Z + 1.62;
+    const inCarBDoor = Math.abs(x - MALL_LIFT_2_X) <= 0.45 && z > MALL_LIFT_Z + 0.85 && z <= doorMaxZ;
 
     if (this.zone === 'mallCabin') {
       const inOwnCabin = this.activeMallCar === 'B' ? inCarBCabin : inCarACabin;
@@ -128,7 +129,13 @@ export class WalkingPlayer {
       if (inOwnCabin) return true;
       if (inOwnDoor) return Boolean(activeAligned && activeMc.door >= 0.95);
       if (inCarACabin || inCarBCabin || inCarADoor || inCarBDoor) return false;
-      if (this.world && this.world.isMallArea(x, z, this.floor)) {
+      const activeLiftX = this.activeMallCar === 'B' ? MALL_LIFT_2_X : MALL_LIFT_X;
+      if (
+        Math.abs(x - activeLiftX) <= 0.45 &&
+        z > MALL_LIFT_Z + 1.45 &&
+        this.world &&
+        this.world.isMallArea(x, z, this.floor)
+      ) {
         return Boolean(
           activeAligned &&
             activeMc.door >= 0.95 &&
@@ -160,10 +167,13 @@ export class WalkingPlayer {
       return false;
     }
     if (this.zone === 'escalator') {
-      if (this.escalators && this.escalators.contains(x, z)) {
+      if (this.floor === 13 && x < -39.38) {
+        return false;
+      }
+      if (this.escalators && this.escalators.contains(x, z, this.floor)) {
         return this.escalators.surfaceAt(x, z, this.groundY(c, mcA, mcB)) !== null;
       }
-      const m5fWestNorthPortal = this.floor === 13 && x >= -39.4 && x <= -37.0 && this.z <= 17.35 && z < 17.2;
+      const m5fWestNorthPortal = this.floor === 13 && x >= -39.38 && x <= -37.0 && this.z <= 17.35 && z < 17.2;
       // Side walls at z = 17.2 and z = 24.6 enclose the escalator lanes; exit cleanly via East/West landings
       if (!m5fWestNorthPortal && x > -40.0 && x < -22.0) {
         return false;
@@ -173,8 +183,8 @@ export class WalkingPlayer {
         Boolean(this.world?.isMallArea?.(x, z, this.floor)) &&
         this.world.surfaceAt(x, z, this.groundY(c, mcA, mcB), this.floor) !== null
       );
-    } else if (this.escalators && this.zone !== 'cabin' && this.escalators.contains(x, z)) {
-      const m5fWestNorthPortal = this.floor === 13 && x >= -39.4 && x <= -37.0 && this.z < 17.2;
+    } else if (this.escalators && this.zone !== 'cabin' && this.escalators.contains(x, z, this.floor)) {
+      const m5fWestNorthPortal = this.floor === 13 && x >= -39.38 && x <= -37.0 && this.z < 17.2;
       // Prevent walking laterally through North/South escalator balustrades into the middle of flights
       if (!m5fWestNorthPortal && x > -40.0 && x < -22.0 && (this.z < 17.2 || this.z > 24.6)) {
         return false;
@@ -234,16 +244,22 @@ export class WalkingPlayer {
       const inCarBCabin =
         Math.abs(this.x - MALL_LIFT_2_X) <= 1.0 && this.z >= MALL_LIFT_Z - 0.85 && this.z <= MALL_LIFT_Z + 0.85;
 
+      const activeLiftX = this.activeMallCar === 'B' ? MALL_LIFT_2_X : MALL_LIFT_X;
+      const inOwnMallDoorway =
+        Math.abs(this.x - activeLiftX) <= 0.45 &&
+        this.z > MALL_LIFT_Z + 0.85 &&
+        this.z <= MALL_LIFT_Z + 1.45 + 1e-6;
+
       if (inCarACabin || inCarBCabin) {
         this.zone = 'mallCabin';
         this.activeMallCar = inCarBCabin ? 'B' : 'A';
-      } else if (this.zone === 'mallCabin' && this.z < MALL_LIFT_Z + 1.6) {
+      } else if (this.zone === 'mallCabin' && inOwnMallDoorway) {
         // Walking through Mall elevator doorway — stay coupled to mallCabin until clear on the landing
       } else if (this.room && this.room.contains(this.x, this.z, this.floor) && this.zone !== 'cabin') {
         this.zone = 'room';
       } else if (this.pool && this.pool.contains(this.x, this.z, this.floor) && this.zone !== 'cabin') {
         this.zone = 'pool';
-      } else if (this.escalators && this.escalators.contains(this.x, this.z) && this.zone !== 'cabin') {
+      } else if (this.escalators && this.escalators.contains(this.x, this.z, this.floor) && this.zone !== 'cabin') {
         const y = this.escalators.surfaceAt(this.x, this.z, this.groundY(c, mcA, mcB));
         if (y !== null) {
           this.escalatorY = y;

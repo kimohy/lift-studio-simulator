@@ -38,6 +38,7 @@ const SHARED_MAT = {
   leather: new THREE.MeshStandardMaterial({ color: 0x5c3c29, roughness: 0.55 }),
   cup: new THREE.MeshStandardMaterial({ color: 0xf5f2eb, roughness: 0.45 }),
   cupLid: new THREE.MeshStandardMaterial({ color: 0x20272c, roughness: 0.35 }),
+  hitProxy: new THREE.MeshBasicMaterial({ visible: false }),
 };
 
 function addPart(parent, name, geo, mat, pos = [0, 0, 0], scale = [1, 1, 1], rot = [0, 0, 0]) {
@@ -247,12 +248,21 @@ export function buildStylizedHuman({
   }
 
   if (pickableData) {
-    root.traverse((o) => {
-      if (o.isMesh) {
-        o.userData = { ...o.userData, ...pickableData };
-        if (pickables) pickables.push(o);
-      }
-    });
+    const hitbox = addPart(
+      root,
+      'Char_hitbox',
+      SHARED_GEO.box,
+      SHARED_MAT.hitProxy,
+      seated ? [0, 0.72, f * 0.14] : [0, 0.88, 0],
+      seated ? [0.54, 1.44, 0.58] : [0.52, 1.76, 0.38]
+    );
+    hitbox.userData = {
+      ...pickableData,
+      isHitProxy: true,
+      dynamic: true,
+      ownerRoot: root,
+    };
+    if (pickables) pickables.push(hitbox);
   }
 
   return { root, body, head, arms, elbows, legs, knees };

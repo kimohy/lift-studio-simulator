@@ -365,14 +365,14 @@ export class GuestRoomView {
     makePickable(book, orderData);
 
     // Smart Tablet for Room Service on the desk
-    const tabletStand = box(g, 'Room_service_tablet_stand', [0.12, 0.14, 0.24], [1.84, 0.87, 8.48], m.black);
-    tabletStand.rotation.z = 0.35;
+    const tabletStand = box(g, 'Room_service_tablet_stand', [0.12, 0.14, 0.24], [1.84, 0.87, 8.6], m.black);
+    tabletStand.rotation.z = 0.25;
     makePickable(tabletStand, orderData);
     const tabletScreen = sign(
       g,
       'Room_service_tablet_screen',
       ['ROOM SERVICE', '클릭해 룸서비스 주문 🤖'],
-      [1.77, 0.89, 8.48],
+      [1.78, 0.89, 8.6],
       0.22,
       0.13,
       -Math.PI / 2

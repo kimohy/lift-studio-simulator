@@ -73,6 +73,7 @@ export class LiftController {
     this.direction = 0;
     this.target = null;
     this.motion = null;
+    this.cancelStop = false;
     this.state = 'idle';
     this.door = 0;
     this.dwell = 0;
@@ -143,15 +144,35 @@ export class LiftController {
     return this.pending().filter((n) => (n * PITCH - this.position) * dir > 0.02);
   }
 
+  chooseBrakeableAheadTarget(dir = this.direction, minDist = 0) {
+    if (!dir) return null;
+    const ahead = this.ahead(dir).filter((n) => Math.abs(n * PITCH - this.position) > minDist);
+    if (!ahead.length) return null;
+    ahead.sort((a, b) => (a - b) * dir);
+    const sameDirHall = dir === 1 ? this.up : this.down;
+    const eligible = ahead.filter((n) => this.car.has(n) || (!this.vipMode && sameDirHall.has(n)));
+    return eligible.length ? eligible[0] : ahead.at(-1);
+  }
+
+  nearestBrakeableValidFloor(dir = this.direction, minDist = 0) {
+    if (!dir) return null;
+    const floors = this.allowedFloors
+      ? this.allowedFloors
+      : Array.from({ length: this.maxFloor - this.minFloor + 1 }, (_, i) => this.minFloor + i);
+    const candidates = floors
+      .filter((n) => n >= this.minFloor && n <= this.maxFloor && (n * PITCH - this.position) * dir > minDist)
+      .sort((a, b) => (a - b) * dir);
+    return candidates.length ? candidates[0] : null;
+  }
+
   callCar(n) {
-    const f = this.normalizeFloor(n);
-    if (!this.isValidFloor(f)) return false;
-    return this.add(this.car, f, '내부');
+    if (!this.isValidFloor(n)) return false;
+    return this.add(this.car, n, '내부');
   }
 
   cancelCar(n) {
-    const f = this.normalizeFloor(n);
-    if (!this.isValidFloor(f) || !this.car.has(f)) return false;
+    if (!this.isValidFloor(n) || !this.car.has(n)) return false;
+    const f = n;
     if (this.state === 'moving' && this.target === f) {
       const braking = (this.velocity * this.velocity) / (2 * this.accel) + 0.08;
       if (Math.abs(f * PITCH - this.position) <= braking) {
@@ -159,9 +180,15 @@ export class LiftController {
       }
       this.car.delete(f);
       this.log(`${FLOORS[f]}층 · 내부 호출 취소`);
-      const next = this.chooseTarget();
-      if (next !== null && (next - this.position / PITCH) * this.direction > 0) {
+      const next = this.chooseBrakeableAheadTarget(this.direction, braking);
+      if (next !== null) {
+        this.cancelStop = false;
         this.target = next;
+        this.planMotion();
+      } else {
+        const stopFloor = this.nearestBrakeableValidFloor(this.direction, braking) ?? f;
+        this.cancelStop = true;
+        this.target = stopFloor;
         this.planMotion();
       }
       return true;
@@ -176,8 +203,8 @@ export class LiftController {
   }
 
   toggleCar(n, { allowCancel = false } = {}) {
-    const f = this.normalizeFloor(n);
-    if (!this.isValidFloor(f)) return { ok: false, action: 'invalid', floor: n };
+    if (!this.isValidFloor(n)) return { ok: false, action: 'invalid', floor: n };
+    const f = n;
     if (allowCancel && this.car.has(f)) {
       const cancelled = this.cancelCar(f);
       return {
@@ -203,8 +230,7 @@ export class LiftController {
   }
 
   commitTenKeyFloor(floorIndex) {
-    const f = this.normalizeFloor(floorIndex);
-    if (!this.isValidFloor(f)) {
+    if (!this.isValidFloor(floorIndex)) {
       this.tenKeyBuffer = '';
       this.tenKeyTimer = 0;
       this.tenKeyDisplay = 'ERR';
@@ -215,6 +241,7 @@ export class LiftController {
         message: '🔢 [10키 조작반] 유효하지 않은 층 번호입니다.',
       };
     }
+    const f = floorIndex;
     this.tenKeyBuffer = '';
     this.tenKeyTimer = 0;
     const res = this.toggleCar(f, { allowCancel: true });
@@ -334,14 +361,7 @@ export class LiftController {
         if (digit === 0) {
           return this.commitTenKeyFloor(14); // 10F
         }
-        if (this.allowedFloors) {
-        if (digit >= 1 && digit <= 5) {
-          return this.commitTenKeyFloor([5, 7, 9, 11, 13][digit - 1]);
-        }
-        return this.commitTenKeyFloor(-1);
-      }
-
-      if (digit === 1) {
+        if (digit === 1) {
           return this.commitTenKeyFloor(5); // 1F confirmed immediately
         }
         // Commit buffered 1F and then commit the new floor (2F..9F)
@@ -496,11 +516,10 @@ export class LiftController {
   }
 
   callHall(n, dir) {
-    const f = this.normalizeFloor(n);
-    if (!this.isValidFloor(f) || ![1, -1].includes(dir) || (f === this.minFloor && dir === -1) || (f === this.maxFloor && dir === 1)) {
+    if (!this.isValidFloor(n) || ![1, -1].includes(dir) || (n === this.minFloor && dir === -1) || (n === this.maxFloor && dir === 1)) {
       return false;
     }
-    return this.add(dir === 1 ? this.up : this.down, f, dir === 1 ? '상행 호출' : '하행 호출');
+    return this.add(dir === 1 ? this.up : this.down, n, dir === 1 ? '상행 호출' : '하행 호출');
   }
 
   add(set, n, label) {
@@ -539,9 +558,10 @@ export class LiftController {
   serveHere() {
     this.car.delete(this.floor);
     if (this.vipMode) return;
+    const hadIncoming = (this.direction > 0 && this.up.has(this.floor)) || (this.direction < 0 && this.down.has(this.floor));
     if (this.direction >= 0) this.up.delete(this.floor);
     if (this.direction <= 0) this.down.delete(this.floor);
-    if (this.ahead().length === 0) {
+    if (this.ahead().length === 0 && !hadIncoming) {
       this.up.delete(this.floor);
       this.down.delete(this.floor);
     }
@@ -612,6 +632,22 @@ export class LiftController {
 
   toggleVipMode() {
     this.vipMode = !this.vipMode;
+    if (this.vipMode && this.state === 'moving' && this.target !== null && !this.car.has(this.target)) {
+      const braking = (this.velocity * this.velocity) / (2 * this.accel) + 0.08;
+      if (Math.abs(this.target * PITCH - this.position) > braking) {
+        const next = this.chooseBrakeableAheadTarget(this.direction, braking);
+        if (next !== null) {
+          this.cancelStop = false;
+          this.target = next;
+          this.planMotion();
+        } else {
+          const stopFloor = this.nearestBrakeableValidFloor(this.direction, braking) ?? this.target;
+          this.cancelStop = true;
+          this.target = stopFloor;
+          this.planMotion();
+        }
+      }
+    }
     this.log(
       this.vipMode ? 'VIP 직통 운전 활성화 · 외부 호출 보류' : 'VIP 직통 운전 해제 · 정상 운행',
       this.vipMode ? 'warn' : 'info'
@@ -677,6 +713,7 @@ export class LiftController {
       return;
     }
     if (this.state === 'idle') {
+      this.cancelStop = false;
       this.target = this.chooseTarget();
       if (this.target === null) {
         this.direction = 0;
@@ -695,16 +732,25 @@ export class LiftController {
     if (this.state === 'moving') {
       // Only insert a nearer compatible stop when the car can still brake for it.
       const braking = (this.velocity * this.velocity) / (2 * this.accel) + 0.04;
-      const candidates = this.ahead().filter(
-        (n) =>
-          (n - this.target) * this.direction < 0 &&
-          (this.car.has(n) || (!this.vipMode && (this.direction === 1 ? this.up : this.down).has(n))) &&
-          Math.abs(n * PITCH - this.position) > braking
-      );
-      if (candidates.length) {
-        candidates.sort((a, b) => (a - b) * this.direction);
-        this.target = candidates[0];
-        this.planMotion();
+      if (this.cancelStop) {
+        const retarget = this.chooseBrakeableAheadTarget(this.direction, braking);
+        if (retarget !== null) {
+          this.cancelStop = false;
+          this.target = retarget;
+          this.planMotion();
+        }
+      } else {
+        const candidates = this.ahead().filter(
+          (n) =>
+            (n - this.target) * this.direction < 0 &&
+            (this.car.has(n) || (!this.vipMode && (this.direction === 1 ? this.up : this.down).has(n))) &&
+            Math.abs(n * PITCH - this.position) > braking
+        );
+        if (candidates.length) {
+          candidates.sort((a, b) => (a - b) * this.direction);
+          this.target = candidates[0];
+          this.planMotion();
+        }
       }
       const m = this.motion;
       m.t = Math.min(m.total, m.t + dt);
@@ -719,8 +765,9 @@ export class LiftController {
         speed = m.peak;
       } else {
         const t = m.t - m.ta - m.tc;
-        travelled = m.da + m.dc + m.peak * t - 0.5 * this.accel * t * t;
-        speed = Math.max(0, m.peak - this.accel * t);
+        const decel = m.decel ?? this.accel;
+        travelled = m.da + m.dc + m.peak * t - 0.5 * decel * t * t;
+        speed = Math.max(0, m.peak - decel * t);
       }
       this.position = m.start + travelled * this.direction;
       this.velocity = speed * this.direction;
@@ -737,8 +784,16 @@ export class LiftController {
         this.position = this.target * PITCH;
         this.velocity = 0;
         this.floor = this.target;
-        if (this.accessibleMode) this.accessibleTripDone = true;
-        this.arrive();
+        const wasCancelStop = this.cancelStop;
+        this.cancelStop = false;
+        if (wasCancelStop && !this.canServeHere()) {
+          this.target = null;
+          this.state = 'idle';
+          if (this.pending().length === 0) this.direction = 0;
+        } else {
+          if (this.accessibleMode) this.accessibleTripDone = true;
+          this.arrive();
+        }
       }
     }
   }
@@ -747,6 +802,38 @@ export class LiftController {
     const u = Math.abs(this.velocity);
     const distance = Math.abs(this.target * PITCH - this.position);
     const a = this.accel;
+    if (distance <= 1e-6) {
+      this.motion = {
+        start: this.position,
+        u: 0,
+        peak: 0,
+        decel: a,
+        ta: 0,
+        da: 0,
+        dc: 0,
+        tc: 0,
+        total: 0,
+        t: 0,
+      };
+      return;
+    }
+    if (distance < (u * u) / (2 * a)) {
+      const decel = (u * u) / (2 * distance);
+      const td = u / decel;
+      this.motion = {
+        start: this.position,
+        u,
+        peak: u,
+        decel,
+        ta: 0,
+        da: 0,
+        dc: 0,
+        tc: 0,
+        total: td,
+        t: 0,
+      };
+      return;
+    }
     const peak = Math.min(this.maxSpeed, Math.sqrt(a * distance + (u * u) / 2));
     const ta = Math.max(0, (peak - u) / a);
     const da = ((u + peak) * ta) / 2;
@@ -757,6 +844,7 @@ export class LiftController {
       start: this.position,
       u,
       peak,
+      decel: a,
       ta,
       da,
       dc,

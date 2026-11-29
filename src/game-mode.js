@@ -4,7 +4,7 @@ import { Escalators } from './escalator.js';
 import { GuestRoom } from './guest-room.js';
 import { HotelNPCSystem } from './hotel-npcs.js';
 import { FAST_TRAVEL_SPOTS, MALL_FAST_TRAVEL_SPOTS, HOTEL_ROOMS, HOTEL_ROOM_CATEGORIES, HotelStay, getHotelRoomSpec } from './hotel-stay.js';
-import { HotelWorld, MALL_LIFT_X, MALL_LIFT_2_X, MALL_LIFT_Z } from './hotel-world.js';
+import { EXECUTIVE_LOUNGE_FLOORS, HotelWorld, MALL_LIFT_X, MALL_LIFT_2_X, MALL_LIFT_Z } from './hotel-world.js';
 import { WalkingPlayer } from './player.js';
 import { RooftopPool } from './rooftop-pool.js';
 import { ServiceRobot } from './service-robot.js';
@@ -50,7 +50,10 @@ const MALL_ACTIONS = new Set([
   'mallDiningSeat',
 ]);
 
-const $ = (id) => document.getElementById(id);
+const $ = (id) =>
+  typeof document !== 'undefined' && typeof document.getElementById === 'function'
+    ? document.getElementById(id)
+    : null;
 
 const MOVE_KEYS = new Set([
   'KeyW',
@@ -120,6 +123,7 @@ export class GameMode {
     this.active = false;
     this.keys = new Set();
     this.virtualKeys = new Set();
+    this._touchPointerSets = [];
     this.dragging = false;
     this.pointerDownInfo = null;
     this.hoverTime = 0;
@@ -165,13 +169,31 @@ export class GameMode {
     canvas.tabIndex = 0;
 
     window.addEventListener('keydown', (e) => {
-      if (e.target.closest?.('input,select,textarea,[contenteditable="true"],dialog')) return;
+      const welcome = $('experience-welcome');
+      if (welcome && !welcome.hidden) return;
+      if (e.code === 'Tab' && this.view.ready && !e.repeat && this.active) {
+        const dlg = $('concierge-dialog');
+        if (dlg?.open) {
+          e.preventDefault();
+          dlg.close?.();
+          return;
+        }
+      }
+      if (e.code === 'Escape' && this.active) {
+        for (const id of ['checkin-dialog', 'concierge-dialog', 'floor-directory-dialog', 'keycard-dialog']) {
+          const dlg = $(id);
+          if (dlg?.open) {
+            e.preventDefault();
+            dlg.close?.();
+            return;
+          }
+        }
+      }
+      if (e.target.closest?.('input,select,textarea,[contenteditable="true"],dialog,[role="dialog"]')) return;
       if (e.code === 'Tab' && this.view.ready && !e.repeat) {
         e.preventDefault();
         if (this.active) {
-          const dlg = $('concierge-dialog');
-          if (dlg?.open) dlg.close?.();
-          else this.openConciergeGuide();
+          this.openConciergeGuide();
         } else {
           this.enter();
         }
@@ -179,11 +201,6 @@ export class GameMode {
       }
       if (!this.active) return;
       if (e.code === 'Escape') {
-        if ($('checkin-dialog')?.open) {
-          e.preventDefault();
-          $('checkin-dialog').close?.();
-          return;
-        }
         if (document.body.classList.contains('game-fullscreen')) {
           this.leaveFullscreen();
           return;
@@ -239,8 +256,37 @@ export class GameMode {
       if (this.active) e.preventDefault();
     });
 
+    const endPointer = (e) => {
+      if (!this.pointerDownInfo) return;
+      if (e && e.pointerId !== undefined && e.pointerId !== this.pointerDownInfo.id) return;
+      const wasTouch = this.pointerDownInfo.touch;
+      const id = this.pointerDownInfo.id;
+      this.dragging = false;
+      this.pointerDownInfo = null;
+      try {
+        if (canvas.hasPointerCapture?.(id)) {
+          canvas.releasePointerCapture?.(id);
+        }
+      } catch {}
+      if (wasTouch) {
+        this.cursor = { x: 0, y: 0 };
+        this.updateHUD();
+      }
+    };
+
+    const updateCanvasRect = () => {
+      if (typeof canvas.getBoundingClientRect === 'function') {
+        this._canvasRect = canvas.getBoundingClientRect();
+      }
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('resize', updateCanvasRect);
+      window.addEventListener('scroll', updateCanvasRect, { passive: true });
+    }
+
     canvas.addEventListener('pointerdown', (e) => {
       if (!this.active) return;
+      updateCanvasRect();
       if (e.pointerType === 'touch') {
         this.isTouch = true;
         document.body.classList.add('touch-device');
@@ -258,7 +304,9 @@ export class GameMode {
           lastX: e.clientX,
           lastY: e.clientY,
         };
-        canvas.setPointerCapture(e.pointerId);
+        try {
+          canvas.setPointerCapture?.(e.pointerId);
+        } catch {}
       } else if (e.button === 0 && document.pointerLockElement !== canvas && !this.pointerDownInfo) {
         this.pointerDownInfo = {
           id: e.pointerId,
@@ -272,32 +320,14 @@ export class GameMode {
       }
     });
 
-    canvas.addEventListener('pointerup', (e) => {
-      if (this.pointerDownInfo && e.pointerId === this.pointerDownInfo.id) {
-        const wasTouch = this.pointerDownInfo.touch;
-        this.dragging = false;
-        this.pointerDownInfo = null;
-        if (canvas.hasPointerCapture(e.pointerId)) {
-          canvas.releasePointerCapture(e.pointerId);
-        }
-        if (wasTouch) {
-          this.cursor = { x: 0, y: 0 };
-          this.updateHUD();
-        }
-      }
-    });
-
-    canvas.addEventListener('pointercancel', (e) => {
-      if (this.pointerDownInfo && e.pointerId === this.pointerDownInfo.id) {
-        this.dragging = false;
-        this.pointerDownInfo = null;
-      }
-    });
+    window.addEventListener('pointerup', endPointer, true);
+    window.addEventListener('pointercancel', endPointer, true);
+    canvas.addEventListener('lostpointercapture', endPointer);
 
     canvas.addEventListener('pointermove', (e) => {
       if (!this.active) return;
-      const rect = canvas.getBoundingClientRect();
-      if (e.pointerType !== 'touch') {
+      const rect = this._canvasRect || canvas.getBoundingClientRect();
+      if (e.pointerType !== 'touch' && rect && rect.width > 0 && rect.height > 0) {
         this.cursor = {
           x: ((e.clientX - rect.left) / rect.width) * 2 - 1,
           y: -((e.clientY - rect.top) / rect.height) * 2 + 1,
@@ -312,11 +342,18 @@ export class GameMode {
       }
 
       if (this.pointerDownInfo && e.pointerId === this.pointerDownInfo.id) {
+        if (!this.pointerDownInfo.touch && typeof e.buttons === 'number') {
+          const expectedMask = this.pointerDownInfo.button === 2 ? 2 : 1;
+          if ((e.buttons & expectedMask) === 0) {
+            endPointer(e);
+            return;
+          }
+        }
         const dx = e.clientX - this.pointerDownInfo.lastX;
         const dy = e.clientY - this.pointerDownInfo.lastY;
         this.pointerDownInfo.lastX = e.clientX;
         this.pointerDownInfo.lastY = e.clientY;
-        const dragThreshold = this.pointerDownInfo.touch ? 10 : 5;
+        const dragThreshold = this.pointerDownInfo.touch ? 10 : 8;
 
         if (
           !this.dragging &&
@@ -325,7 +362,7 @@ export class GameMode {
           this.dragging = true;
           this.dismissWelcome();
           try {
-            canvas.setPointerCapture(e.pointerId);
+            canvas.setPointerCapture?.(e.pointerId);
           } catch {}
         }
 
@@ -355,11 +392,12 @@ export class GameMode {
     });
 
     $('keycard-button')?.addEventListener('click', () => {
-      if (this.stay.keycard) {
+      const dialog = $('keycard-dialog');
+      if (this.stay.keycard && dialog) {
         this.clearInput();
         if (document.pointerLockElement) document.exitPointerLock();
         this.updateKeycardUI();
-        $('keycard-dialog')?.showModal();
+        if (!dialog.open) dialog.showModal?.();
       }
     });
     $('keycard-close')?.addEventListener('click', () => $('keycard-dialog')?.close());
@@ -420,7 +458,7 @@ export class GameMode {
     this.clearInput();
     if (document.pointerLockElement) document.exitPointerLock();
     this.renderConciergeGuide();
-    dialog.showModal?.();
+    if (!dialog.open) dialog.showModal?.();
   }
 
   renderConciergeGuide() {
@@ -482,6 +520,15 @@ export class GameMode {
     if (this.player?.mallDoorwayCar?.() === 'B') {
       return this.mallControllerB || this.mallController;
     }
+    if (
+      this.player &&
+      this.player.x <= -14 &&
+      this.player.z >= 7 &&
+      this.player.z <= 16 &&
+      Math.abs(this.player.x - MALL_LIFT_2_X) < Math.abs(this.player.x - MALL_LIFT_X)
+    ) {
+      return this.mallControllerB || this.mallController;
+    }
     return this.mallController;
   }
 
@@ -492,18 +539,24 @@ export class GameMode {
       this.enter();
     }
     this.player.leaveDoorway();
+    this.slideRide = null;
     this.controller.setObstruction(false, 'player');
     this.mallController?.setObstruction(false, 'player');
     this.mallControllerB?.setObstruction(false, 'player');
 
+    let blocked301 = false;
     if (spot.id === 'room-301') {
       if (!this.stay.keycard) {
         this.stay.checkIn('reception-a');
         this.updateKeycardUI();
       }
-      this.room.target = 1;
-      this.room.open = 1;
-      this.stay.completeMilestone('room301');
+      if (this.stay.canAccess('301')) {
+        this.room.target = 1;
+        this.room.open = 1;
+        this.stay.completeMilestone('room301');
+      } else {
+        blocked301 = true;
+      }
     } else if (spot.id === 'rooftop-pool') {
       this.stay.completeMilestone('rooftopPool');
     }
@@ -513,18 +566,20 @@ export class GameMode {
 
     Object.assign(this.player, {
       floor: spot.floor,
-      zone: spot.zone,
-      x: spot.x,
-      z: spot.z,
-      yaw: spot.yaw,
-      pitch: spot.pitch,
+      zone: blocked301 ? 'lobby' : spot.zone,
+      x: blocked301 ? -1.38 : spot.x,
+      z: blocked301 ? 2.9 : spot.z,
+      yaw: blocked301 ? 0 : spot.yaw,
+      pitch: blocked301 ? 0 : spot.pitch,
       worldY: (spot.floor - 5) * 3.5,
       stairY: (spot.floor - 5) * 3.5,
       escalatorY: (spot.floor - 5) * 3.5,
     });
     this.view?.applyVisibility?.(this.controller);
     this.applyCamera();
-    const msg = `✨ [${spot.label}](으)로 빠르게 이동했습니다.`;
+    const msg = blocked301
+      ? `🔑 현재 ${this.stay.keycard.room}호 키카드를 소지 중이라 301호 문 앞 복도로 이동했습니다.`
+      : `✨ [${spot.label}](으)로 빠르게 이동했습니다.`;
     this.message(msg);
     this.messageUntil = performance.now() + 4500;
     this.updateHUD();
@@ -537,7 +592,7 @@ export class GameMode {
     this.clearInput();
     if (document.pointerLockElement) document.exitPointerLock();
     this.renderFloorDirectory();
-    dialog.showModal?.();
+    if (!dialog.open) dialog.showModal?.();
   }
 
   renderFloorDirectory() {
@@ -621,6 +676,7 @@ export class GameMode {
       this.enter();
     }
     this.player.leaveDoorway();
+    this.slideRide = null;
     this.controller.setObstruction(false, 'player');
     this.mallController?.setObstruction(false, 'player');
     this.mallControllerB?.setObstruction(false, 'player');
@@ -653,6 +709,7 @@ export class GameMode {
       this.enter();
     }
     this.player.leaveDoorway();
+    this.slideRide = null;
     this.controller.setObstruction(false, 'player');
     this.mallController?.setObstruction(false, 'player');
     this.mallControllerB?.setObstruction(false, 'player');
@@ -705,9 +762,11 @@ export class GameMode {
   }
 
   bindTouchControls() {
+    this._touchPointerSets = [];
     for (const btn of document.querySelectorAll('[data-move]')) {
       const code = btn.dataset.move;
       const activePointers = new Set();
+      this._touchPointerSets.push(activePointers);
       const press = (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -850,10 +909,24 @@ export class GameMode {
   clearInput() {
     this.keys.clear();
     this.virtualKeys.clear();
+    for (const ptrSet of this._touchPointerSets ?? []) {
+      ptrSet.clear();
+    }
+    const activePointerId = this.pointerDownInfo?.id;
+    const canvas = this.view?.canvas;
+    if (activePointerId !== undefined && canvas) {
+      try {
+        if (canvas.hasPointerCapture?.(activePointerId)) {
+          canvas.releasePointerCapture?.(activePointerId);
+        }
+      } catch {}
+    }
     this.dragging = false;
     this.pointerDownInfo = null;
-    for (const btn of document.querySelectorAll('[data-move].active')) {
-      btn.classList.remove('active');
+    if (typeof document !== 'undefined') {
+      for (const btn of document.querySelectorAll?.('[data-move].active') ?? []) {
+        btn.classList.remove('active');
+      }
     }
   }
 
@@ -890,9 +963,20 @@ export class GameMode {
     this.updateHUD();
   }
 
+  restoreDefaultFOV() {
+    if (!this.view?.camera) return;
+    if (typeof this.view.updateCameraFOV === 'function') {
+      this.view.updateCameraFOV();
+    } else {
+      this.view.camera.fov = 65;
+      this.view.camera.updateProjectionMatrix?.();
+    }
+  }
+
   exit() {
     if (!this.active) return;
     this.player.leaveDoorway();
+    this.slideRide = null;
     this.controller.setObstruction(false, 'player');
     this.mallController?.setObstruction(false, 'player');
     this.mallControllerB?.setObstruction(false, 'player');
@@ -901,13 +985,10 @@ export class GameMode {
     this.leaveFullscreen();
     if (this.telescopeZoom) {
       this.telescopeZoom = false;
-      if (this.view.camera) {
-        this.view.camera.fov = 65;
-        this.view.camera.updateProjectionMatrix();
-      }
+      this.restoreDefaultFOV();
     }
 
-    if (document.pointerLockElement === this.view.canvas) {
+    if (typeof document !== 'undefined' && document.pointerLockElement === this.view.canvas) {
       document.exitPointerLock();
     }
     document.body.classList.remove('game-active', 'pointer-locked');
@@ -922,28 +1003,46 @@ export class GameMode {
   }
 
   reset() {
+    this.stay?.reset?.();
+    this.lastKnownVipTierId = this.stay?.vipTier?.id || 'classic';
+    this.updateKeycardUI?.();
     this.room.reset();
     this.pool.reset();
     this.player.reset();
     this.startInLobby();
     this.stairs.reset();
+    if (this.escalators) this.escalators.stopped = false;
+    if (this.world) {
+      this.world.openRooms?.clear?.();
+      this.world.cinemaGateOpen = false;
+    }
+    this.view?.gameRoom?.traverse?.((obj) => {
+      if (obj.name?.startsWith('Door_pivot_')) {
+        obj.rotation.y = 0;
+      }
+    });
+    this.view?.mallScene?.reset?.();
+    this.view?.hotelScene?.resetTimers?.();
+    this.view?.rooftopPoolView?.resetTimers?.();
     this.mallController?.reset();
     this.mallControllerB?.reset();
     this.npcs.reset(this.controller);
     this.robot.reset(this.controller);
+    this.slideRide = null;
+    this.walkBobPhase = 0;
+    this.footstepDist = 0;
+    this.isMoving = false;
+    this.camOffset = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 };
     this.clearInput();
     this.holdingCoffee = false;
     if (this.telescopeZoom) {
       this.telescopeZoom = false;
-      if (this.view.camera) {
-        this.view.camera.fov = 65;
-        this.view.camera.updateProjectionMatrix();
-      }
+      this.restoreDefaultFOV();
     }
     this.controller.setObstruction(false, 'player');
     this.mallController?.setObstruction(false, 'player');
     this.mallControllerB?.setObstruction(false, 'player');
-    if (document.pointerLockElement === this.view.canvas) {
+    if (typeof document !== 'undefined' && document.pointerLockElement === this.view.canvas) {
       document.exitPointerLock();
     }
     if (this.active) {
@@ -996,9 +1095,18 @@ export class GameMode {
   }
 
   notifyQuestProgress(newlyCompletedQuests = []) {
-    if (newlyCompletedQuests && newlyCompletedQuests.length > 0) {
-      this.view.sfx?.playQuestComplete?.();
-      const q = newlyCompletedQuests[0];
+    const queued = this.stay?.consumeQuestNotifications?.() ?? [];
+    const merged = [];
+    const seen = new Set();
+    for (const q of [...queued, ...(newlyCompletedQuests ?? [])]) {
+      if (q && !seen.has(q.id)) {
+        seen.add(q.id);
+        merged.push(q);
+      }
+    }
+    if (merged.length > 0) {
+      this.view?.sfx?.playQuestComplete?.();
+      const q = merged[0];
       this.showToast({
         badge: '🏆 CONCIERGE QUEST COMPLETE',
         title: q.title,
@@ -1008,7 +1116,7 @@ export class GameMode {
     const curTier = this.stay?.vipTier;
     if (curTier && this.lastKnownVipTierId && curTier.id !== this.lastKnownVipTierId) {
       this.lastKnownVipTierId = curTier.id;
-      this.view.sfx?.playQuestComplete?.();
+      this.view?.sfx?.playQuestComplete?.();
       this.showToast({
         badge: '👑 VIP MEMBERSHIP TIER UP!',
         title: `${curTier.badge} 등급 승급을 축하합니다!`,
@@ -1055,8 +1163,10 @@ export class GameMode {
 
     if (!this.controller.paused) this.stairs.update(dt, this.player);
     if (!this.controller.paused) this.room.update(dt, this.player);
-    this.escalators.carry(this.player, dt, this.controller);
-    this.player.move(forward, strafe, dt, this.controller, sprint, this.mallController, this.mallControllerB);
+    if (!this.slideRide) {
+      this.escalators.carry(this.player, dt, this.controller);
+      this.player.move(forward, strafe, dt, this.controller, sprint, this.mallController, this.mallControllerB);
+    }
     this.controller.setObstruction(this.player.blocksDoor(this.controller), 'player');
     this.mallController?.setObstruction(this.player.blocksMallDoor(this.mallController, 'A'), 'player');
     this.mallControllerB?.setObstruction(this.player.blocksMallDoor(this.mallControllerB, 'B'), 'player');
@@ -1112,10 +1222,7 @@ export class GameMode {
         distFromTelescope > 2.2;
       if (moved || farFromTelescope) {
         this.telescopeZoom = false;
-        if (this.view.camera) {
-          this.view.camera.fov = 65;
-          this.view.camera.updateProjectionMatrix();
-        }
+        this.restoreDefaultFOV();
         this.view.sfx?.playOpticZoom?.();
         this.message('🔭 망원경에서 물러나 시야가 기본 배율로 복귀했습니다.');
         this.messageUntil = performance.now() + 3000;
@@ -1132,9 +1239,18 @@ export class GameMode {
       this.escalatorSoundTimer = 0;
     }
 
-    if (this.player.floor !== 5) this.stay.completeMilestone('verticalTransit');
-    if (this.player.zone === 'room') this.stay.completeMilestone('room301');
-    if (this.player.zone === 'pool') this.stay.completeMilestone('rooftopPool');
+    if (this.player.floor !== 5 && !this.stay.completed.has('verticalTransit')) {
+      this.stay.completeMilestone('verticalTransit');
+    }
+    if (this.player.zone === 'room' && !this.stay.completed.has('room301')) {
+      this.stay.completeMilestone('room301');
+    }
+    if (this.player.zone === 'pool' && !this.stay.completed.has('rooftopPool')) {
+      this.stay.completeMilestone('rooftopPool');
+    }
+    if (this.stay.pendingQuestNotifications?.length > 0) {
+      this.notifyQuestProgress();
+    }
 
     if (
       !this.world.cinemaGateOpen &&
@@ -1166,10 +1282,11 @@ export class GameMode {
     if (this.slideRide) {
       const u = Math.max(0, Math.min(1, this.slideRide.t / this.slideRide.duration));
       const ang = u * Math.PI * 2 * 3.0;
-      const curY = this.slideRide.startY * (1 - u) + 1.5;
-      this.view.camera.position.set(-37.2 + Math.cos(ang) * 1.8, curY, 14.9 + Math.sin(ang) * 1.8);
+      const rad = 1.8 + 0.2 * u;
+      const curY = this.slideRide.startY * (1 - u) + 1.65 * u;
+      this.view.camera.position.set(-37.2 + Math.cos(ang) * rad, curY, 14.9 + Math.sin(ang) * rad);
       this.view.camera.rotation.order = 'YXZ';
-      this.view.camera.rotation.set(-0.24, -ang, 0.06);
+      this.view.camera.rotation.set(-0.24 * (1 - u) - 0.05 * u, -ang + Math.PI * u, 0.06 * (1 - u));
       this.view.camera.updateMatrixWorld();
       return;
     }
@@ -1311,8 +1428,21 @@ export class GameMode {
 
   interactMall(action, data = {}) {
     if (!this.active) return;
+    const isSeatAction = ['mallLibrarySeat', 'mallDiningSeat', 'mallCinemaSeat'].includes(action);
+    const prevPose = isSeatAction
+      ? {
+          x: this.player.x,
+          z: this.player.z,
+          yaw: this.player.yaw,
+          pitch: this.player.pitch,
+          zone: this.player.zone,
+        }
+      : null;
     const res = this.stay.interactMall(action, data, this.player);
     if (this.world) this.world.cinemaGateOpen = Boolean(this.stay.cinemaGateOpen);
+    if (prevPose && this.world && !this.world.canOccupy(this.player.floor, this.player.x, this.player.z)) {
+      Object.assign(this.player, prevPose);
+    }
     const mallScene = this.view?.mallScene;
     const t = this.controller?.time ?? 0;
     if (mallScene) {
@@ -1429,7 +1559,7 @@ export class GameMode {
         : `${staffName}: "그랜드 호텔에 오신 것을 환영합니다! 원하시는 층과 객실 타입을 선택해 주세요."`;
     }
     this.renderCheckInDialog();
-    dialog.showModal?.();
+    if (!dialog.open) dialog.showModal?.();
   }
 
   renderCheckInDialog() {
@@ -1543,6 +1673,7 @@ export class GameMode {
       return;
     }
     this.player.leaveDoorway();
+    this.slideRide = null;
     this.controller.setObstruction(false, 'player');
     this.mallController?.setObstruction(false, 'player');
     this.mallControllerB?.setObstruction(false, 'player');
@@ -1627,6 +1758,7 @@ export class GameMode {
       this.applyCamera();
       this.message(res.message);
     }
+    this.notifyQuestProgress();
     this.messageUntil = performance.now() + 5000;
   }
 
@@ -1649,7 +1781,11 @@ export class GameMode {
     const res = this.stay.inspectCar(data);
     this.notifyQuestProgress(this.stay.evaluateQuests?.());
     this.view.sfx?.playCarIgnition?.();
-    this.view.hotelScene?.flashCarLights(data.carId, this.controller.time);
+    if (data.mall) {
+      this.view.mallScene?.flashCarLights?.(data.carId, this.controller.time);
+    } else {
+      this.view.hotelScene?.flashCarLights?.(data.carId, this.controller.time);
+    }
     this.message(res.message);
     this.messageUntil = performance.now() + 5000;
   }
@@ -1657,7 +1793,7 @@ export class GameMode {
   interactRoom(action) {
     if (!this.active || this.player.floor !== 7) return;
     if (action !== 'roomPrivacy' && this.player.zone !== 'room') return;
-    this.stay.completeMilestone('room301');
+    if (this.player.zone === 'room') this.stay.completeMilestone('room301');
     const newlyCompleted = this.stay.recordRoomAction?.(action);
     this.notifyQuestProgress(newlyCompleted);
     if (action === 'roomTV') {
@@ -1722,12 +1858,14 @@ export class GameMode {
       this.message(this.room.cyclePrivacySign().message);
     } else if (action === 'roomServiceOrder') {
       this.stay.completeMilestone('roomService');
+      this.notifyQuestProgress();
       const res = this.robot.orderRoomService();
       this.message(res.message);
       this.messageUntil = performance.now() + 6500;
       return;
     } else if (action === 'roomFood') {
       this.stay.completeMilestone('roomService');
+      this.notifyQuestProgress();
       this.message(this.room.consumeFood().message);
     }
     this.messageUntil = performance.now() + 4500;
@@ -1763,8 +1901,12 @@ export class GameMode {
     } else if (action === 'poolTelescope') {
       this.telescopeZoom = !this.telescopeZoom;
       if (this.view.camera) {
-        this.view.camera.fov = this.telescopeZoom ? 22 : 65;
-        this.view.camera.updateProjectionMatrix();
+        if (this.telescopeZoom) {
+          this.view.camera.fov = 22;
+          this.view.camera.updateProjectionMatrix();
+        } else {
+          this.restoreDefaultFOV();
+        }
       }
       this.view.sfx?.playOpticZoom?.();
       this.message(
@@ -1774,7 +1916,8 @@ export class GameMode {
       );
     } else if (action === 'poolSwimmer') {
       const res = this.view.rooftopPoolView?.interactSwimmer(data?.swimmerId, this.player);
-      this.stay.recordSocial?.(`swimmer:${data?.swimmerId}`);
+      const quests = this.stay.recordSocial?.(`swimmer:${data?.swimmerId}`);
+      this.notifyQuestProgress(quests);
       if (res?.message) {
         this.message(res.message);
       }
@@ -1801,8 +1944,22 @@ export class GameMode {
     const pivotR = this.view?.gameRoom?.getObjectByName?.(`Door_pivot_${room}_R`);
     const isOpen = this.world?.isRoomOpen?.(room);
 
-    // Clicking door from deep inside an already-open room steps back into the corridor & closes door
-    if (isOpen && this.player.z > 4.2 && this.player.floor === f) {
+    // Clicking door from inside an already-open room (including threshold z > 3.42) steps back into the corridor & closes door
+    const inWestLounge =
+      EXECUTIVE_LOUNGE_FLOORS.includes(f) &&
+      this.player.x <= -2.68 &&
+      this.player.z <= 7.55;
+    const inThisRoomOrThreshold =
+      !inWestLounge &&
+      this.player.z > 3.42 &&
+      (room === '901'
+        ? true
+        : room === '302'
+          ? this.player.x >= 7.5
+          : room.endsWith('01')
+            ? this.player.x < 0
+            : this.player.x > 0);
+    if (isOpen && this.player.floor === f && inThisRoomOrThreshold) {
       this.world?.setRoomOpen?.(room, false);
       if (pivot) pivot.rotation.y = 0;
       if (pivotR) pivotR.rotation.y = 0;
@@ -2050,7 +2207,7 @@ export class GameMode {
       case 'loungeSit':
         return `${d.loungeLabel || '라운지 소파'} · 휴식하기 🛋️`;
       case 'parkingCar':
-        return `${d.carModel || '주차 차량'} (${d.bayLabel || '주차장'}) · 스마트키 확인 🚗`;
+        return `${d.carModel || d.carName || '주차 차량'} (${d.bayLabel || d.floorLabel || '주차장'}) · 스마트키 확인 🚗`;
       case 'otherRoomDoor': {
         const isOpen = this.world?.isRoomOpen?.(d.room);
         const assigned = this.stay.canAccess(d.room);
@@ -2189,7 +2346,7 @@ export class GameMode {
     const inMall = p.zone === 'mallCabin' || p.x <= -12.0;
     const mcCode = mc ? (mc.floor < 5 ? FLOORS[mc.floor] : mallFloorMeta(mc.floor).mallCode) : 'M1F';
     const pMallCode = p.floor < 5 ? FLOORS[p.floor] : mallFloorMeta(p.floor).mallCode;
-    $('player-location').textContent =
+    const locText =
       p.zone === 'cabin'
         ? `호텔 엘리베이터 안 · ${FLOORS[c.floor]}층${c.state === 'moving' ? ' 이동 중' : ''}`
         : p.zone === 'mallCabin'
@@ -2206,12 +2363,18 @@ export class GameMode {
                 ? `${FLOORS[p.floor]}층 · 에스컬레이터`
                 : p.zone === 'stairs'
                   ? this.stairLocation()
-                  : inMall
-                    ? `${pMallCode} · ${this.world.location(p)}`
-                    : `${FLOORS[p.floor]}층 · ${this.world.location(p)}`;
+                  : (() => {
+                      const loc = this.world.location(p);
+                      if (inMall) {
+                        return loc.startsWith(pMallCode) || loc.startsWith('그랜드 몰') ? loc : `${pMallCode} · ${loc}`;
+                      }
+                      const prefix = `${FLOORS[p.floor]}층`;
+                      return loc.startsWith(prefix) ? loc : `${prefix} · ${loc}`;
+                    })();
+    $('player-location').textContent = locText;
 
     const hudLift = inMall && mc ? mc : c;
-    const hudLiftName = inMall && mc ? '몰 승강기' : '엘리베이터';
+    const hudLiftName = inMall && mc ? (mc === this.mallControllerB ? '몰 B호기' : '몰 A호기') : '엘리베이터';
     const hudFloorCode = inMall && mc ? mcCode : `${FLOORS[hudLift.floor]}층`;
     $('game-lift-state').textContent = `${hudLiftName} ${hudFloorCode} · ${
       hudLift.state === 'moving' ? (hudLift.direction > 0 ? '올라가는 중' : '내려가는 중') : hudLift.door > 0 ? '문 열림' : '대기'
@@ -2316,7 +2479,7 @@ export class GameMode {
     const mc = this.getMallController();
     const mcA = this.mallController;
     const mcB = this.mallControllerB;
-    const inMall = p.zone === 'mallCabin' || (p.x <= -14.0 && p.z < 36.2);
+    const inMall = p.zone === 'mallCabin' || p.x <= -14.0;
     const f = p.zone === 'cabin' ? c.floor : p.zone === 'mallCabin' ? mc.floor : p.floor;
     if ($('minimap-caption')) {
       const capUsage = inMall && f <= MALL_MAX_FLOOR ? mallFloorMeta(f, FLOORS[f]).ko : floorUsage(f).ko;
@@ -2425,8 +2588,8 @@ export class GameMode {
       ctx.fillRect(mapX(4.5), mapZ(-0.8), 2.1 * 4.6, 3.8 * 3.8);
 
       // 4. Floor Amenity Station marker
-      const ax = f >= 6 && f <= 13 ? 0 : 2.18;
-      const az = f >= 6 && f <= 13 ? 3.55 : 2.55;
+      const ax = f === 13 ? -1.76 : f >= 6 && f <= 12 ? 0 : -2.45;
+      const az = f >= 6 && f <= 13 ? 3.55 : 1.42;
       ctx.fillStyle = '#f5d076';
       ctx.beginPath();
       ctx.arc(mapX(ax), mapZ(az), 3, 0, Math.PI * 2);
@@ -2456,9 +2619,9 @@ export class GameMode {
     }
 
     // 7. Player position & FOV cone
-    const px = mapX(p.x);
-    const pz = mapZ(p.z);
-    const dirX = Math.sin(p.yaw);
+    const px = Math.max(6, Math.min(W - 6, mapX(p.x)));
+    const pz = Math.max(6, Math.min(H - 6, mapZ(p.z)));
+    const dirX = -Math.sin(p.yaw);
     const dirZ = -Math.cos(p.yaw);
     const screenAngle = inMall ? Math.atan2(dirZ * 3.1, dirX * 2.9) : Math.atan2(dirZ * 3.8, -dirX * 4.6);
 

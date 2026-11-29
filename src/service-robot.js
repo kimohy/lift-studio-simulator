@@ -50,6 +50,7 @@ export class ServiceRobot {
     this.waypoints = [];
     this.orderState = 'none';
     this.orderItem = null;
+    this.foodDelivered = false;
     this.menuIndex = 0;
     this.carryingOrder = false;
     this.happyUntil = 0;
@@ -117,6 +118,7 @@ export class ServiceRobot {
     const item = ROOM_SERVICE_MENU[this.menuIndex % ROOM_SERVICE_MENU.length];
     this.menuIndex++;
     this.orderItem = item;
+    this.foodDelivered = false;
     this.carryingOrder = true;
     this.speed = 2.15;
 
@@ -148,7 +150,11 @@ export class ServiceRobot {
   completeDelivery(time = 0) {
     if (!this.orderItem) return null;
     const delivered = this.orderItem;
-    this.room?.deliverFood(delivered);
+    if (!this.foodDelivered) {
+      this.room?.deliverFood(delivered);
+      this.foodDelivered = true;
+    }
+    this.orderItem = null;
     this.carryingOrder = false;
     this.happyUntil = time + 4.0;
     this.orderState = 'going_to_lift_down';
@@ -306,37 +312,58 @@ export class ServiceRobot {
           { x: -0.2, z: 1.6 },
           { x: -0.95, z: 2.85, yaw: -0.55 },
         ];
+      } else if (controller.floor === ROOM.floor && controller.aligned() && controller.state === 'idle') {
+        controller.openDoor();
       } else if (controller.floor !== ROOM.floor && !controller.car.has(ROOM.floor) && controller.state !== 'opening') {
         controller.callCar(ROOM.floor);
       }
     } else if (this.orderState === 'exiting_at_room_floor') {
-      this.transitTimer += clampedDt;
-      const done = this.stepWaypoints(clampedDt) || this.transitTimer > 3.2;
-      if (this.z >= 1.4 || done) {
-        this.zone = 'lobby';
-        this.floor = ROOM.floor;
-        this.y = (ROOM.floor - 5) * PITCH;
-      } else {
+      const doorOpen = controller.aligned() && controller.floor === ROOM.floor && controller.door >= 0.7;
+      if (this.z < 1.4 && !doorOpen) {
+        this.z = Math.min(this.z, 0.35);
         this.zone = 'cabin';
+        this.floor = controller.floor;
         this.y = controller.position - 5 * PITCH;
-      }
-      if (done) {
-        this.x = -0.95;
-        this.z = 2.85;
-        this.yaw = -0.55;
-        this.zone = 'lobby';
-        this.floor = ROOM.floor;
-        this.y = (ROOM.floor - 5) * PITCH;
         this.moving = false;
         this.transitTimer = 0;
-        this.waitTimer = 25;
-        this.orderState = 'arrived_at_room';
-        controller.setObstruction(false, 'robot');
-        // Deliver tray to desk immediately and notify guest at the door
-        this.room?.deliverFood(this.orderItem);
-        this.onNotify?.(
-          `🔔 [띵동] 서빙 로봇 딜리가 ${FLOORS[ROOM.floor]}층 301호 앞에 [${this.orderItem}]을(를) 배달했습니다! 책상 위 트레이 또는 로봇을 클릭해 확인하세요.`
-        );
+        this.orderState = 'riding_up';
+        if (controller.floor === ROOM.floor && controller.aligned() && controller.state === 'idle') {
+          controller.openDoor();
+        } else if (controller.floor !== ROOM.floor && !controller.car.has(ROOM.floor)) {
+          controller.callCar(ROOM.floor);
+        }
+      } else {
+        this.transitTimer += clampedDt;
+        const stepped = this.stepWaypoints(clampedDt);
+        const done = stepped || ((doorOpen || this.z >= 1.4) && this.transitTimer > 3.2);
+        if (this.z >= 1.4 || done) {
+          this.zone = 'lobby';
+          this.floor = ROOM.floor;
+          this.y = (ROOM.floor - 5) * PITCH;
+        } else {
+          this.zone = 'cabin';
+          this.y = controller.position - 5 * PITCH;
+        }
+        if (done) {
+          this.x = -0.95;
+          this.z = 2.85;
+          this.yaw = -0.55;
+          this.zone = 'lobby';
+          this.floor = ROOM.floor;
+          this.y = (ROOM.floor - 5) * PITCH;
+          this.moving = false;
+          this.transitTimer = 0;
+          this.waitTimer = 25;
+          this.orderState = 'arrived_at_room';
+          controller.setObstruction(false, 'robot');
+          // Deliver tray to desk immediately and notify guest at the door
+          this.room?.deliverFood(this.orderItem);
+          this.foodDelivered = true;
+          this.carryingOrder = false;
+          this.onNotify?.(
+            `🔔 [띵동] 서빙 로봇 딜리가 ${FLOORS[ROOM.floor]}층 301호 앞에 [${this.orderItem}]을(를) 배달했습니다! 책상 위 트레이 또는 로봇을 클릭해 확인하세요.`
+          );
+        }
       }
     } else if (this.orderState === 'arrived_at_room') {
       this.moving = false;
@@ -429,30 +456,50 @@ export class ServiceRobot {
           { x: 0.0, z: 1.6 },
           { x: 0.8, z: 4.5 },
         ];
+      } else if (controller.floor === 5 && controller.aligned() && controller.state === 'idle') {
+        controller.openDoor();
       } else if (controller.floor !== 5 && !controller.car.has(5) && controller.state !== 'opening') {
         controller.callCar(5);
       }
     } else if (this.orderState === 'exiting_to_lobby') {
-      this.transitTimer += clampedDt;
-      const done = this.stepWaypoints(clampedDt) || this.transitTimer > 3.2;
-      if (this.z >= 1.4 || done) {
-        this.zone = 'lobby';
-        this.floor = 5;
-        this.y = 0;
-      } else {
+      const doorOpen = controller.aligned() && controller.floor === 5 && controller.door >= 0.7;
+      if (this.z < 1.4 && !doorOpen) {
+        this.z = Math.min(this.z, 0.35);
         this.zone = 'cabin';
+        this.floor = controller.floor;
         this.y = controller.position - 5 * PITCH;
-      }
-      if (done) {
-        this.zone = 'lobby';
-        this.floor = 5;
-        this.y = 0;
-        this.orderState = 'none';
-        this.orderItem = null;
-        this.carryingOrder = false;
+        this.moving = false;
         this.transitTimer = 0;
-        controller.setObstruction(false, 'robot');
-        this.planNextPatrol();
+        this.orderState = 'riding_down';
+        if (controller.floor === 5 && controller.aligned() && controller.state === 'idle') {
+          controller.openDoor();
+        } else if (controller.floor !== 5 && !controller.car.has(5)) {
+          controller.callCar(5);
+        }
+      } else {
+        this.transitTimer += clampedDt;
+        const stepped = this.stepWaypoints(clampedDt);
+        const done = stepped || ((doorOpen || this.z >= 1.4) && this.transitTimer > 3.2);
+        if (this.z >= 1.4 || done) {
+          this.zone = 'lobby';
+          this.floor = 5;
+          this.y = 0;
+        } else {
+          this.zone = 'cabin';
+          this.y = controller.position - 5 * PITCH;
+        }
+        if (done) {
+          this.zone = 'lobby';
+          this.floor = 5;
+          this.y = 0;
+          this.orderState = 'none';
+          this.orderItem = null;
+          this.foodDelivered = false;
+          this.carryingOrder = false;
+          this.transitTimer = 0;
+          controller.setObstruction(false, 'robot');
+          this.planNextPatrol();
+        }
       }
     }
 

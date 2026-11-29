@@ -96,7 +96,8 @@ export class ServiceRobotView {
     this.faceScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.15), this.faceMaterials.normal);
     this.faceScreen.name = 'Robot_face_screen';
     this.faceScreen.position.set(0, 1.06, -0.225);
-    this.faceScreen.rotation.x = -0.12;
+    this.faceScreen.rotation.x = 0.12;
+    this.faceScreen.rotation.y = Math.PI;
     this.root.add(this.faceScreen);
 
     // Cargo Cloche & Cup on the upper tray (visible when carrying an order or on café patrol)
@@ -140,6 +141,8 @@ export class ServiceRobotView {
       visible = viewMode !== 'controller';
     } else if (viewMode === 'shaft') {
       visible = r.z <= 4.0;
+    } else if (viewMode === 'lobby') {
+      visible = r.floor === visibleFloor && r.z <= 4.0;
     } else if (viewMode === 'exterior') {
       visible = r.floor === 5 && r.z >= 16;
     } else {

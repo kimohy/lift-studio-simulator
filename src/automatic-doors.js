@@ -100,7 +100,7 @@ export class AutomaticDoorSystem {
     const m = this.m;
     const w = spec.width;
     const h = spec.height;
-    const leafWidth = w / 2 + 0.12;
+    const leafWidth = w / 2 - 0.004;
     const leafHeight = h - 0.18;
 
     // 1. Top Header Box & Sliding Track
@@ -137,7 +137,7 @@ export class AutomaticDoorSystem {
     const leftLeaf = new THREE.Group();
     leftLeaf.name = `${spec.name}_leaf_left`;
     leftLeaf.userData.dynamic = true;
-    leftLeaf.position.set(-leafWidth / 2 + 0.03, 0, 0);
+    leftLeaf.position.set(-leafWidth / 2 - 0.002, 0, 0);
     g.add(leftLeaf);
 
     const leftGlass = makePickable(
@@ -164,7 +164,7 @@ export class AutomaticDoorSystem {
     const rightLeaf = new THREE.Group();
     rightLeaf.name = `${spec.name}_leaf_right`;
     rightLeaf.userData.dynamic = true;
-    rightLeaf.position.set(leafWidth / 2 - 0.03, 0, 0);
+    rightLeaf.position.set(leafWidth / 2 + 0.002, 0, 0);
     g.add(rightLeaf);
 
     const rightGlass = makePickable(
@@ -198,14 +198,23 @@ export class AutomaticDoorSystem {
     });
   }
 
-  update(dt, player) {
+  update(dt, player, npcs = null) {
     for (const door of this.doors) {
-      const sameFloor = player && player.floor === door.floorIndex && player.zone !== 'cabin';
       let inRange = false;
-      if (sameFloor) {
+      if (player && player.floor === door.floorIndex && player.zone !== 'cabin') {
         const dx = player.x - door.x;
         const dz = player.z - door.z;
         inRange = Math.abs(dx) <= door.detectRadiusX && Math.abs(dz) <= door.detectRadiusZ;
+      }
+      if (!inRange && npcs?.length) {
+        for (const npc of npcs) {
+          if (npc.floor === door.floorIndex && npc.zone !== 'cabin') {
+            if (Math.abs(npc.x - door.x) <= door.detectRadiusX && Math.abs(npc.z - door.z) <= door.detectRadiusZ) {
+              inRange = true;
+              break;
+            }
+          }
+        }
       }
 
       door.targetOpen = inRange ? 1.0 : 0.0;
@@ -234,10 +243,11 @@ export class AutomaticDoorSystem {
     }
   }
 
-  applyVisibility(currentFloor, playerFloor) {
+  applyVisibility(currentFloor, playerFloor, showDoors = true) {
     const visibleFloor = playerFloor ?? currentFloor ?? 5;
+    this.root.visible = Boolean(showDoors);
     for (const door of this.doors) {
-      door.group.visible = Math.abs(door.floorIndex - visibleFloor) <= 1;
+      door.group.visible = Boolean(showDoors) && Math.abs(door.floorIndex - visibleFloor) <= 1;
     }
   }
 }

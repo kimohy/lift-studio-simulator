@@ -793,6 +793,10 @@ const GACHA_PRIZES = [
 
 export class HotelStay {
   constructor() {
+    this.reset();
+  }
+
+  reset() {
     this.keycard = null;
     this.cafeIndex = 0;
     this.lastCafeItem = null;
@@ -800,6 +804,7 @@ export class HotelStay {
     this.points = 0;
     this.energy = 85;
     this.completedQuests = new Set();
+    this.pendingQuestNotifications = [];
     this.roomActionsUsed = new Set();
     this.rooftopActionsUsed = new Set();
     this.visitedFloorAmenities = new Set();
@@ -975,7 +980,7 @@ export class HotelStay {
       piano: `🎹 [${room}호 ${tierKo}] 스테이지 위 콘서트 그랜드 피아노의 우아한 선율을 연주하며 야경을 감상합니다.`,
       fireplace: `🔥 [${room}호 ${tierKo}] 대리석 벽난로의 따스한 불꽃 앞에서 아늑한 휴식을 취합니다.`,
       dining: `🍽️ [${room}호 ${tierKo}] 10인 로열 대리석 뱅큇 다이닝 테이블에서 셰프 특선 만찬 코스를 즐깁니다.`,
-    }[type];
+    }[type] || `✨ [${room}호 ${tierKo}] 스위트 전용 어메니티를 여유롭게 즐깁니다.`;
     const pts = tier === 'presidential' ? 90 : tier === 'royal' ? 75 : tier === 'sky' ? 60 : 45;
     const energyGain = type === 'spa' || type === 'bed' ? 20 : 14;
     this.visitedFloorAmenities.add(floorIndex);
@@ -1044,9 +1049,16 @@ export class HotelStay {
         this.completedQuests.add(quest.id);
         this.addPoints(quest.rewardPoints, `quest:${quest.id}`);
         newlyDone.push(quest);
+        if (!this.pendingQuestNotifications.some((q) => q.id === quest.id)) {
+          this.pendingQuestNotifications.push(quest);
+        }
       }
     }
     return newlyDone;
+  }
+
+  consumeQuestNotifications() {
+    return this.pendingQuestNotifications.splice(0);
   }
 
   getQuestStatus() {
@@ -1191,9 +1203,9 @@ export class HotelStay {
       if (player) {
         player.floor = 5;
         player.zone = 'lobby';
-        player.x = -36.5;
-        player.z = 24.5;
-        player.yaw = Math.PI / 2;
+        player.x = -35.2;
+        player.z = 14.9;
+        player.yaw = Math.PI;
         player.pitch = -0.05;
         player.worldY = 0;
       }
@@ -1218,7 +1230,7 @@ export class HotelStay {
       player.pitch = 0.08;
       player.zone = 'lobby';
     } else if (action === 'mallLibrarySeat' && player) {
-      player.x = data.seatX ?? -43.8;
+      player.x = data.seatX ?? -42.5;
       player.z = data.seatZ ?? 20.0;
       player.yaw = data.seatYaw ?? Math.PI / 2;
       player.pitch = -0.04;

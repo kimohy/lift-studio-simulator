@@ -56,6 +56,17 @@ let rate = 1;
 let sound = false;
 let audioContext;
 
+let observedAnnouncementCtrl = controller;
+
+function getAnnouncementController() {
+  if (game?.active && game.player) {
+    const inMall =
+      game.player.zone === 'mallCabin' || game.player.inMallDoorway?.() || game.player.x <= -14;
+    return inMall ? getCurrentMallController() : controller;
+  }
+  return activeLift === 'mall' ? getCurrentMallController() : controller;
+}
+
 function getElevatorAudioGain() {
   return computeElevatorAudioGain(
     {
@@ -63,6 +74,8 @@ function getElevatorAudioGain() {
       player: game?.player ?? null,
       view: view?.view ?? 'lobby',
       stairs: game?.stairs ?? null,
+      mallController,
+      mallControllerB,
     },
     controller
   );
@@ -112,8 +125,9 @@ function beep() {
     osc.type = 'sine';
     osc.frequency.value = hz;
     gain.gain.setValueAtTime(0, t + i * 0.22);
-    gain.gain.linearRampToValueAtTime(0.1 * level, t + i * 0.22 + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.001, t + i * 0.22 + 0.65);
+    const peak = Math.max(0.001, 0.1 * level);
+    gain.gain.linearRampToValueAtTime(peak, t + i * 0.22 + 0.015);
+    gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, peak * 0.01), t + i * 0.22 + 0.65);
     osc.connect(gain);
     gain.connect(audioContext.destination);
     osc.start(t + i * 0.22);
@@ -121,12 +135,17 @@ function beep() {
   });
 }
 
+let voiceErrorUntil = 0;
+
 const announcer = new HotelAnnouncements({
   onCaption: ({ ko, en }) => {
     $('voice-ko').textContent = ko;
     $('voice-en').textContent = en;
   },
   onStatus: (text) => {
+    if (String(text).includes('재생할 수 없')) {
+      voiceErrorUntil = performance.now() + 5000;
+    }
     $('voice-status').textContent = text;
   },
   onChime: beep,
@@ -205,12 +224,7 @@ function act(action, floor, direction, data) {
   }
   if (action === 'parkingCar') {
     sfx.playCarChirp();
-    if (data?.mall) {
-      const res = game?.interactMall?.('mallParking', data);
-      if (res?.message) say(res.message);
-    } else {
-      game?.interactParking(data);
-    }
+    game?.interactParking(data);
     return;
   }
   if (action === 'escalatorStop') {
@@ -354,18 +368,28 @@ function act(action, floor, direction, data) {
     game?.stepInsideMallCabinIfInDoorway?.();
     const mc = resolveMallController(data);
     if (mc === mallControllerB) mallBManualUntil = controller.time + 45;
+    let accEnabledNow = false;
+    if (data?.accessible && !mc.accessibleMode) {
+      mc.toggleAccessibleMode(true);
+      sfx.playKeycard?.(true);
+      accEnabledNow = true;
+    }
     const res = mc.toggleCar(floor, { allowCancel: true });
     const fIdx = res.floor ?? floor;
     const code = fIdx < 5 ? FLOORS[fIdx] : mallFloorMeta(fIdx).mallCode;
     const tag = mallTag(mc);
+    const accPrefix = accEnabledNow ? '♿ ' : '';
     const msg =
       res.action === 'cancelled'
         ? `🛍️ [${tag}] ${code} 목적지 선택을 취소했습니다.`
-        : res.action === 'invalid'
-          ? `🛍️ [${tag}] B5~M5F 범위의 층만 선택할 수 있습니다.`
-          : `🛍️ [${tag}] ${code} 목적지가 등록되었습니다.`;
+        : res.action === 'locked'
+          ? `🛍️ [${tag}] ${code} 감속 구간에 진입해 취소할 수 없습니다.`
+          : res.action === 'invalid'
+            ? `🛍️ [${tag}] B5~M5F 범위의 층만 선택할 수 있습니다.`
+            : `🛍️ [${tag}] ${accPrefix}${code} 목적지가 등록되었습니다.${mc.accessibleMode ? ' · ♿ 문 열림 7.5초 연장' : ''}`;
     say(msg);
     if (game?.active) game.message(msg);
+    announcer.observe(observedAnnouncementCtrl);
     updateUI();
     return;
   }
@@ -373,11 +397,20 @@ function act(action, floor, direction, data) {
     sfx.playButton();
     const mc = resolveMallController(data);
     if (mc === mallControllerB) mallBManualUntil = controller.time + 45;
+    if (data?.accessible && !mc.accessibleMode) {
+      mc.toggleAccessibleMode(true);
+      sfx.playKeycard?.(true);
+    }
     const opened = mc.openDoor();
     const tag = mallTag(mc);
-    const msg = opened ? `🛍️ [${tag}] 문을 엽니다.` : `🛍️ [${tag}] 운행 중에는 문을 열 수 없습니다.`;
+    const msg = opened
+      ? mc.accessibleMode
+        ? `🛍️ [${tag}] ♿ 장애인 배려 모드로 문을 열고 대기 시간을 7.5초로 연장합니다.`
+        : `🛍️ [${tag}] 문을 엽니다.`
+      : `🛍️ [${tag}] 운행 중에는 문을 열 수 없습니다.`;
     say(msg);
     if (game?.active) game.message(msg);
+    announcer.observe(observedAnnouncementCtrl);
     updateUI();
     return;
   }
@@ -388,7 +421,14 @@ function act(action, floor, direction, data) {
     if (mc === mallControllerB) mallBManualUntil = controller.time + 45;
     const closed = mc.closeDoor();
     const tag = mallTag(mc);
-    say(closed ? `🛍️ [${tag}] 문을 닫습니다.` : `🛍️ [${tag}] 문이 열려 있을 때 사용할 수 있습니다.`);
+    const msg = closed
+      ? `🛍️ [${tag}] 문을 닫습니다.`
+      : mc.obstruction
+        ? `🛍️ [${tag}] 출입문 감지선에 장애물이 있어 문을 닫을 수 없습니다.`
+        : `🛍️ [${tag}] 문이 열려 있을 때 사용할 수 있습니다.`;
+    say(msg);
+    if (game?.active) game.message(msg);
+    announcer.observe(observedAnnouncementCtrl);
     updateUI();
     return;
   }
@@ -397,22 +437,25 @@ function act(action, floor, direction, data) {
     const mc = resolveMallController(data);
     if (mc === mallControllerB) mallBManualUntil = controller.time + 45;
     mc.toggleAlarm();
+    emergencyAlarm.setEnabled(controller.alarm || mallController.alarm || mallControllerB.alarm);
     const tag = mallTag(mc);
     const msg = mc.alarm ? `🚨 [${tag}] 비상 경보가 울립니다.` : `🟢 [${tag}] 비상 호출을 해제했습니다.`;
     say(msg);
     if (game?.active) game.message(msg);
+    announcer.observe(observedAnnouncementCtrl);
     updateUI();
     return;
   }
   const targetCtrl =
     data?.targetCtrl || (data?.mall ? resolveMallController(data) : data?.fromSidebar ? getActiveController() : controller);
+  if (targetCtrl === mallControllerB) mallBManualUntil = controller.time + 45;
   if (['cabinLight', 'cabinFan', 'cabinMusic', 'cabinIntercom', 'cabinVip', 'cabinAccessible', 'cabinMirror'].includes(action)) {
     if (action === 'cabinIntercom') sfx.playIntercom();
     else if (action === 'cabinVip' || action === 'cabinAccessible') sfx.playKeycard(true);
     else if (action !== 'cabinMusic') sfx.playButton();
     if (game?.active && (targetCtrl === controller || (action === 'cabinAccessible' && isMallCtrl(targetCtrl)))) {
       game.interactCabin(action, targetCtrl);
-      if (action === 'cabinMusic') sfx.playMusic(controller.cabinMusicTrack.id);
+      if (action === 'cabinMusic') sfx.playMusic(targetCtrl.cabinMusicTrack.id);
     } else if (action === 'cabinLight') {
       say(targetCtrl.cycleCabinLight().message);
     } else if (action === 'cabinFan') {
@@ -444,10 +487,19 @@ function act(action, floor, direction, data) {
     else game?.stepInsideCabinIfInDoorway();
     const res = targetCtrl.pressTenKey(data?.key ?? floor);
     if (res?.message) {
-      say(res.message);
-      if (game?.active) game.message(res.message);
+      let msg = res.message;
+      if (isMallCtrl(targetCtrl) && Number.isInteger(res.floor) && res.floor >= 5) {
+        const mCode = mallFloorMeta(res.floor).mallCode;
+        const hLabel = `${FLOORS[res.floor]}F`;
+        if (targetCtrl.tenKeyDisplay?.startsWith(hLabel)) {
+          targetCtrl.tenKeyDisplay = mCode + targetCtrl.tenKeyDisplay.slice(hLabel.length);
+        }
+        msg = msg.replace(`${FLOORS[res.floor]}층`, mCode);
+      }
+      say(msg);
+      if (game?.active) game.message(msg);
     }
-    announcer.observe(controller);
+    announcer.observe(observedAnnouncementCtrl);
     updateUI();
     return;
   }
@@ -460,24 +512,26 @@ function act(action, floor, direction, data) {
     }
     const res = targetCtrl.toggleCar(floor, { allowCancel: true });
     const accPrefix = data?.accessible ? '♿ [장애인용 가로 조작반] ' : '';
-    const liftPrefix = isMallCtrl(targetCtrl) ? `🛍️ [${mallTag(targetCtrl)}] ` : '';
+    const isMall = isMallCtrl(targetCtrl);
+    const liftPrefix = isMall ? `🛍️ [${mallTag(targetCtrl)}] ` : '';
+    const floorText = isMall && floor >= 5 && MALL_VALID_FLOORS.includes(floor) ? mallFloorMeta(floor).mallCode : `${FLOORS[floor] ?? floor}층`;
     if (res.action === 'invalid') {
-      const msg = `${liftPrefix}${FLOORS[floor] ?? floor}층은 해당 엘리베이터 운행 구간(B5~6F)이 아닙니다.`;
+      const msg = `${liftPrefix}${FLOORS[floor] ?? floor}층은 해당 엘리베이터 운행 구간(${isMall ? 'B5~M5F' : 'B5~10F'})이 아닙니다.`;
       say(msg);
       if (game?.active) game.message(msg);
     } else if (res.action === 'cancelled') {
-      const msg = `${liftPrefix}${accPrefix}${FLOORS[floor]}층 목적지 선택을 취소했습니다.`;
+      const msg = `${liftPrefix}${accPrefix}${floorText} 목적지 선택을 취소했습니다.`;
       say(msg);
       if (game?.active) game.message(msg);
     } else if (res.action === 'locked') {
-      const msg = `${liftPrefix}${accPrefix}${FLOORS[floor]}층은 이미 감속 구간에 진입해 취소할 수 없습니다.`;
+      const msg = `${liftPrefix}${accPrefix}${floorText}은(는) 이미 감속 구간에 진입해 취소할 수 없습니다.`;
       say(msg);
       if (game?.active) game.message(msg);
     } else {
       const eta = targetCtrl.etaToFloor(floor);
       const etaStr = eta ? ` (약 ${eta}초)` : '';
       const accTail = targetCtrl.accessibleMode ? ' · ♿ 문 열림 7.5초 연장' : '';
-      const msg = `${liftPrefix}${accPrefix}${FLOORS[floor]}층 목적지가 등록되었습니다.${etaStr}${accTail}`;
+      const msg = `${liftPrefix}${accPrefix}${floorText} 목적지가 등록되었습니다.${etaStr}${accTail}`;
       say(msg);
       if (game?.active) game.message(msg);
     }
@@ -521,14 +575,14 @@ function act(action, floor, direction, data) {
   }
   if (action === 'alarm') {
     targetCtrl.toggleAlarm();
-    if (targetCtrl === controller) emergencyAlarm.setEnabled(controller.alarm);
+    emergencyAlarm.setEnabled(controller.alarm || mallController.alarm || mallControllerB.alarm);
     say(
       targetCtrl.alarm
         ? '비상 경보가 울립니다. 버튼을 다시 누르면 해제됩니다.'
         : '비상 호출 신호를 해제했습니다.'
     );
   }
-  announcer.observe(controller);
+  announcer.observe(observedAnnouncementCtrl);
   updateUI();
 }
 
@@ -651,6 +705,7 @@ if ($('cabin-clear')) {
   $('cabin-clear').onclick = () => {
     sfx.playButton();
     const targetCtrl = getActiveController();
+    if (targetCtrl === mallControllerB) mallBManualUntil = controller.time + 45;
     const count = targetCtrl.clearCarCalls();
     const msg = count > 0 ? `내부 목적층 선택 ${count}건을 모두 취소했습니다.` : '취소할 내부 목적층 호출이 없습니다.';
     say(msg);
@@ -721,7 +776,7 @@ $('pause').onclick = () => {
   mallController.paused = next;
   mallControllerB.paused = next;
   if (next) stopChime();
-  announcer.observe(controller);
+  announcer.observe(observedAnnouncementCtrl);
   updateUI();
 };
 
@@ -732,7 +787,11 @@ $('time-scale').onchange = (e) => {
 $('sound').onclick = () => {
   sound = !sound;
   if (!sound) stopChime();
-  announcer.setEnabled(sound, controller);
+  emergencyAlarm.setMasterGain(sound && !document.hidden ? Math.min(1, announcer.volume / 0.65) : 0);
+  announcer.setEnabled(sound, observedAnnouncementCtrl);
+  announcer.tune(controller);
+  announcer.tune(mallController);
+  announcer.tune(mallControllerB);
   $('voice-panel').hidden = !sound;
   $('sound').textContent = sound ? '음성 안내 끄기' : '음성 안내 켜기';
   $('sound').setAttribute('aria-pressed', String(sound));
@@ -748,33 +807,43 @@ $('sound').onclick = () => {
 $('voice-volume').oninput = (e) => {
   announcer.volume = Number(e.target.value) / 100;
   announcer.syncProximity();
+  emergencyAlarm.setMasterGain(sound && !document.hidden ? Math.min(1, announcer.volume / 0.65) : 0);
   $('voice-volume-value').textContent = e.target.value + '%';
 };
 
 if ($('voice-extend-dwell')) {
   $('voice-extend-dwell').onchange = (e) => {
-    announcer.setExtendDoorTiming(e.target.checked, controller);
+    announcer.setExtendDoorTiming(e.target.checked, observedAnnouncementCtrl);
+    announcer.tune(controller);
+    announcer.tune(mallController);
+    announcer.tune(mallControllerB);
     updateUI();
   };
 }
 
 document.addEventListener('visibilitychange', () => {
   stopChime();
-  announcer.reset(controller);
+  emergencyAlarm.setMasterGain(sound && !document.hidden ? Math.min(1, announcer.volume / 0.65) : 0);
+  announcer.reset(observedAnnouncementCtrl);
 });
 
 $('reset').onclick = () => {
   controller.reset();
-  mallController.reset();
-  mallControllerB.reset();
+  if (!game) {
+    mallController.reset();
+    mallControllerB.reset();
+  }
   mallBManualUntil = 0;
   mallBNextAmbient = 10;
   emergencyAlarm.stop();
   stopChime();
-  announcer.reset(controller);
   rate = 1;
   $('time-scale').value = '1';
   game?.reset();
+  activeLift = 'hotel';
+  lastAutoWing = 'hotel';
+  observedAnnouncementCtrl = controller;
+  announcer.reset(controller);
   if (view && !game?.active) view.setView(view.view, controller);
   say('1층 대기 상태로 초기화했습니다.');
   updateUI();
@@ -784,7 +853,7 @@ const captions = {
   exterior: '호텔 · 그랜드 아트리움 몰 외관',
   lobby: '승강장 · 카 위치 따라가기',
   cabin: '탑승 시점 · 내부 버튼 직접 조작',
-  mall: '그랜드 아트리움 몰 · 중정·스카이브리지·사운즈 포레스트 (B5—6F)',
+  mall: '그랜드 아트리움 몰 · 중정·스카이브리지·사운즈 포레스트 (B5—M5F)',
   shaft: 'B5—10F · 승강로와 균형추',
   controller: '제어반 · 운행 상태 실시간 연동',
 };
@@ -803,7 +872,9 @@ for (const b of viewButtons) {
 
 window.addEventListener('keydown', (e) => {
   if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
-  if (e.target.closest?.('input,select,textarea,[contenteditable="true"],dialog')) return;
+  if (e.target.closest?.('input,select,textarea,button,a,[contenteditable="true"],dialog,[role="dialog"]')) return;
+  const welcome = $('experience-welcome');
+  if (welcome && !welcome.hidden) return;
   const inHotelLift = game?.player?.zone === 'cabin' || game?.player?.inDoorway?.();
   const inMallLift = game?.player?.zone === 'mallCabin' || game?.player?.inMallDoorway?.();
   const canUseTenKey = !game?.active || inHotelLift || inMallLift;
@@ -827,6 +898,7 @@ window.addEventListener('keydown', (e) => {
 
 let queueKey = '';
 let eventKey = '';
+let lastSpeedText = '';
 
 function setText(id, value) {
   const el = $(id);
@@ -862,7 +934,11 @@ function updateUI() {
             : c.state.toUpperCase()
   );
 
-  $('speed-value').innerHTML = `${Math.abs(c.velocity).toFixed(2)} <small>m/s</small>`;
+  const speedText = Math.abs(c.velocity).toFixed(2);
+  if (speedText !== lastSpeedText) {
+    lastSpeedText = speedText;
+    $('speed-value').innerHTML = `${speedText} <small>m/s</small>`;
+  }
   const eta = c.target !== null ? c.etaToFloor(c.target) : null;
   setText('target-value', c.target !== null ? `${fmtFloor(c.target)}${eta ? ` (${eta}s)` : ''}` : '—');
   setText('door-value', c.door === 0 ? '닫힘' : c.door === 1 ? '열림' : `${Math.round(c.door * 100)}%`);
@@ -921,11 +997,14 @@ function updateUI() {
   }
   const mallDigitToFloor = { 1: 5, 2: 7, 3: 9, 4: 11, 5: 13 };
   for (const { b, key } of tenKeyButtons) {
+    const disabled = isMall && (/^[6-9]$/.test(key) || key === '0');
+    if (b.disabled !== disabled) b.disabled = disabled;
     const active =
-      (key === 'B' && c.tenKeyBuffer === 'B') ||
-      (key === '1' && (c.tenKeyBuffer === '1' || c.car.has(5))) ||
-      (!isMall && key === '0' && c.car.has(14)) ||
-      (isMall ? Boolean(mallDigitToFloor[key] && c.car.has(mallDigitToFloor[key])) : /^[2-9]$/.test(key) && c.car.has(Number(key) + 4));
+      !disabled &&
+      ((key === 'B' && c.tenKeyBuffer === 'B') ||
+        (key === '1' && (c.tenKeyBuffer === '1' || c.car.has(5))) ||
+        (!isMall && key === '0' && c.car.has(14)) ||
+        (isMall ? Boolean(mallDigitToFloor[key] && c.car.has(mallDigitToFloor[key])) : /^[2-9]$/.test(key) && c.car.has(Number(key) + 4)));
     if (b._lastActive !== active) {
       b._lastActive = active;
       b.classList.toggle('active', active);
@@ -1038,7 +1117,7 @@ function updateUI() {
       $('events').append(e);
     }
   }
-  if (sound) {
+  if (sound && performance.now() >= voiceErrorUntil) {
     const prox = getElevatorAudioGain();
     setText(
       'voice-status',
@@ -1050,6 +1129,13 @@ function updateUI() {
     );
   }
   setText('event-clock', clock(c.time));
+}
+
+function revealFallbackBackend() {
+  document.body.classList.add('show-simulator-backend');
+  for (const el of document.querySelectorAll('.simulator-backend')) {
+    el.hidden = false;
+  }
 }
 
 try {
@@ -1068,11 +1154,13 @@ try {
     })
     .catch((error) => {
       console.error(error);
+      revealFallbackBackend();
       $('loading').innerHTML =
         '<strong>3D 모델을 불러오지 못했습니다.</strong><span>페이지를 새로고침해 주세요. 조작반은 계속 사용할 수 있습니다.</span>';
     });
 } catch (error) {
   console.error(error);
+  revealFallbackBackend();
   $('loading').innerHTML =
     '<strong>3D 화면을 시작할 수 없습니다.</strong><span>브라우저의 그래픽 가속을 확인해 주세요.</span>';
 }
@@ -1141,9 +1229,15 @@ function frame(now) {
     mallBNextAmbient = controller.time + 16;
   }
   const proximityGain = getElevatorAudioGain();
+  emergencyAlarm.setMasterGain(sound && !document.hidden ? Math.min(1, announcer.volume / 0.65) : 0);
   emergencyAlarm.setProximityGain(proximityGain);
   announcer.syncProximity();
-  announcer.observe(controller);
+  const nextAnnCtrl = getAnnouncementController();
+  if (nextAnnCtrl !== observedAnnouncementCtrl) {
+    announcer.switchController(nextAnnCtrl);
+    observedAnnouncementCtrl = nextAnnCtrl;
+  }
+  announcer.observe(observedAnnouncementCtrl);
   game?.update(dt);
   if (game?.active && game.player) {
     const inMallNow = game.player.zone === 'mallCabin' || game.player.x <= -12.5;
@@ -1154,7 +1248,7 @@ function frame(now) {
     }
   }
   uiElapsed += dt;
-  view?.update(controller, mallController, mallControllerB);
+  view?.update(controller, mallController, mallControllerB, dt * rate);
   view?.render();
   if (uiElapsed > (game?.active ? 0.22 : 0.08)) {
     updateUI();

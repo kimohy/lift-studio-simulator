@@ -118,9 +118,9 @@ export class RooftopPool {
   toggleJacuzzi(player) {
     if (player && player.floor === POOL_FLOOR && !this.inJacuzzi(player.x, player.z)) {
       this.jacuzziOn = true;
-      player.x = 8.5;
-      player.z = 17.5;
-      player.yaw = 0.6;
+      player.x = 7.95;
+      player.z = 17.95;
+      player.yaw = -0.8;
       player.pitch = -0.04;
       player.zone = 'pool';
       return {

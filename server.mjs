@@ -42,24 +42,6 @@ export function createSimulatorServer() {
       const decodedPath = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
       const file = path.resolve(root, '.' + decodedPath);
 
-      if (!file.startsWith(root + path.sep)) {
-        res.writeHead(403);
-        res.end();
-        return;
-      }
-
-      const info = await stat(file);
-      if (!info.isFile()) {
-        res.writeHead(404);
-        res.end('Not found');
-        return;
-      }
-
-      const ext = path.extname(file);
-      const contentType = types[ext] || 'application/octet-stream';
-      const etag = `W/"${info.size}-${Math.floor(info.mtimeMs)}"`;
-      const isImmutableAsset = ext === '.glb' || ext === '.mp3' || ext === '.png' || ext === '.svg';
-      const cacheControl = isImmutableAsset ? 'public, max-age=3600, must-revalidate' : 'no-cache';
       const corsHeaders = {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
@@ -70,6 +52,31 @@ export function createSimulatorServer() {
         res.end();
         return;
       }
+
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.writeHead(405, { Allow: 'GET, HEAD, OPTIONS', ...corsHeaders });
+        res.end('Method not allowed');
+        return;
+      }
+
+      if (!file.startsWith(root + path.sep)) {
+        res.writeHead(403, corsHeaders);
+        res.end();
+        return;
+      }
+
+      const info = await stat(file);
+      if (!info.isFile()) {
+        res.writeHead(404, corsHeaders);
+        res.end('Not found');
+        return;
+      }
+
+      const ext = path.extname(file);
+      const contentType = types[ext] || 'application/octet-stream';
+      const etag = `W/"${info.size}-${Math.floor(info.mtimeMs)}"`;
+      const isImmutableAsset = ext === '.glb' || ext === '.mp3' || ext === '.png' || ext === '.svg';
+      const cacheControl = isImmutableAsset ? 'public, max-age=3600, must-revalidate' : 'no-cache';
 
       if (req.headers['if-none-match'] === etag) {
         res.writeHead(304, { ETag: etag, 'Cache-Control': cacheControl, ...corsHeaders });
@@ -86,7 +93,8 @@ export function createSimulatorServer() {
           start = Math.max(0, info.size - parseInt(endStr, 10));
           end = info.size - 1;
         }
-        if (start >= info.size || end >= info.size || start > end) {
+        end = Math.min(end, info.size - 1);
+        if (Number.isNaN(start) || Number.isNaN(end) || start >= info.size || start > end) {
           res.writeHead(416, { 'Content-Range': `bytes */${info.size}`, ...corsHeaders });
           res.end();
           return;

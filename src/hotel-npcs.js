@@ -300,6 +300,80 @@ export class HotelNPCSystem {
     return npc.cabinSlot;
   }
 
+  segmentHitsRect(ax, az, bx, bz, minX, maxX, minZ, maxZ) {
+    let t0 = 0;
+    let t1 = 1;
+    const dx = bx - ax;
+    const dz = bz - az;
+    for (const [p, q] of [
+      [-dx, ax - minX],
+      [dx, maxX - ax],
+      [-dz, az - minZ],
+      [dz, maxZ - az],
+    ]) {
+      if (Math.abs(p) < 1e-9) {
+        if (q < 0) return false;
+      } else {
+        const r = q / p;
+        if (p < 0) {
+          if (r > t1) return false;
+          if (r > t0) t0 = r;
+        } else {
+          if (r < t0) return false;
+          if (r < t1) t1 = r;
+        }
+      }
+    }
+    return t0 <= t1;
+  }
+
+  appendPerimeterRoute(waypoints, fromX, fromZ, toX, toZ) {
+    // Route around 10F rooftop infinity pool basin (x ∈ [-6.3, 6.3], z ∈ [14.4, 23.3])
+    if (!this.segmentHitsRect(fromX, fromZ, toX, toZ, -6.3, 6.3, 14.4, 23.3)) {
+      return;
+    }
+    const corners = [
+      { x: -7.2, z: 13.8 }, // 0: NW
+      { x: 7.0, z: 13.8 }, // 1: NE
+      { x: 7.0, z: 23.8 }, // 2: SE
+      { x: -7.2, z: 23.8 }, // 3: SW
+    ];
+    const nearestCornerIdx = (px, pz) => {
+      let best = 0;
+      let bestD = Infinity;
+      for (let i = 0; i < corners.length; i++) {
+        if (this.segmentHitsRect(px, pz, corners[i].x, corners[i].z, -6.3, 6.3, 14.4, 23.3)) continue;
+        const d = Math.hypot(px - corners[i].x, pz - corners[i].z);
+        if (d < bestD) {
+          bestD = d;
+          best = i;
+        }
+      }
+      return best;
+    };
+    const startIdx = nearestCornerIdx(fromX, fromZ);
+    const endIdx = nearestCornerIdx(toX, toZ);
+    const cw = [];
+    for (let i = startIdx; ; i = (i + 1) % 4) {
+      cw.push(corners[i]);
+      if (i === endIdx) break;
+    }
+    const ccw = [];
+    for (let i = startIdx; ; i = (i + 3) % 4) {
+      ccw.push(corners[i]);
+      if (i === endIdx) break;
+    }
+    const pathLen = (pts) => {
+      let sum = Math.hypot(pts[0].x - fromX, pts[0].z - fromZ);
+      for (let i = 1; i < pts.length; i++) {
+        sum += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+      }
+      return sum + Math.hypot(toX - pts.at(-1).x, toZ - pts.at(-1).z);
+    };
+    const chosen = pathLen(cw) <= pathLen(ccw) ? cw : ccw;
+    for (const pt of chosen) waypoints.push(pt);
+  }
+
   planRoam(npc) {
     npc.state = 'roaming';
     npc.transitTimer = 0;
@@ -308,11 +382,32 @@ export class HotelNPCSystem {
     if (npc.floor === 5) {
       const spot = this.pick(LOBBY_SPOTS);
       npc.activityName = spot.name;
-      if (npc.z < 8.2) {
-        waypoints.push({ x: Math.max(-1.0, Math.min(1.0, npc.x)), z: 5.5 });
-        waypoints.push({ x: Math.max(-1.2, Math.min(1.2, spot.x * 0.25)), z: 9.2 });
-      } else if (Math.abs(npc.x - spot.x) > 5 && Math.abs(npc.z - spot.z) > 4) {
-        waypoints.push({ x: (npc.x + spot.x) * 0.35, z: Math.max(10, (npc.z + spot.z) * 0.5) });
+      let curX = npc.x;
+      let curZ = npc.z;
+      if (curZ < 8.2) {
+        waypoints.push({ x: Math.max(-1.0, Math.min(1.0, curX)), z: 5.5 });
+        curX = Math.max(-1.2, Math.min(1.2, spot.x * 0.25));
+        curZ = 9.2;
+        waypoints.push({ x: curX, z: curZ });
+      }
+      if (curZ > 25.5 && spot.z <= 25.5) {
+        waypoints.push({ x: 0.0, z: 27.5 });
+        waypoints.push({ x: 0.0, z: 24.5 });
+        curX = 0.0;
+        curZ = 24.5;
+      } else if (curZ <= 25.5 && spot.z > 25.5) {
+        if (this.segmentHitsRect(curX, curZ, 0.0, 24.5, -9.5, -2.2, 20.2, 25.5)) {
+          waypoints.push({ x: -1.2, z: 18.0 });
+        }
+        waypoints.push({ x: 0.0, z: 24.5 });
+        waypoints.push({ x: 0.0, z: 27.5 });
+        curX = 0.0;
+        curZ = 27.5;
+      }
+      if (this.segmentHitsRect(curX, curZ, spot.x, spot.z, -9.5, -2.2, 20.2, 25.5)) {
+        waypoints.push({ x: -1.2, z: 18.0 });
+      } else if (Math.abs(curX - spot.x) > 5 && Math.abs(curZ - spot.z) > 4) {
+        waypoints.push({ x: (curX + spot.x) * 0.35, z: Math.max(10, Math.min(24.0, (curZ + spot.z) * 0.5)) });
       }
       waypoints.push({ x: spot.x, z: spot.z, yaw: spot.yaw });
     } else if (npc.floor < 5) {
@@ -326,10 +421,15 @@ export class HotelNPCSystem {
     } else if (npc.floor === 14) {
       const spot = this.pick(ROOFTOP_SPOTS);
       npc.activityName = `10층 ${spot.name}`;
-      if (npc.z < 8.2) {
+      let curX = npc.x;
+      let curZ = npc.z;
+      if (curZ < 8.2) {
         waypoints.push({ x: 0, z: 3.4 });
-        waypoints.push({ x: 0, z: 8.6 });
+        curX = 0;
+        curZ = 8.6;
+        waypoints.push({ x: curX, z: curZ });
       }
+      this.appendPerimeterRoute(waypoints, curX, curZ, spot.x, spot.z);
       waypoints.push({ x: spot.x, z: spot.z, yaw: spot.yaw });
     } else {
       const spot = this.pick(GUEST_FLOOR_SPOTS);
@@ -368,10 +468,26 @@ export class HotelNPCSystem {
     npc.activityName = `${FLOORS[targetFloor]}층 이동`;
     const slot = npc.waitSlot;
     const waypoints = [];
-    if (npc.z > 8.4) {
-      waypoints.push({ x: Math.max(-1.1, Math.min(1.1, npc.x * 0.25)), z: 8.4 });
+    let curX = npc.x;
+    let curZ = npc.z;
+    if (npc.floor === 5 && curZ > 25.5) {
+      waypoints.push({ x: 0.0, z: 27.5 });
+      waypoints.push({ x: 0.0, z: 24.5 });
+      curX = 0.0;
+      curZ = 24.5;
+    }
+    if (npc.floor === 5 && this.segmentHitsRect(curX, curZ, 0.0, 8.4, -9.5, -2.2, 20.2, 25.5)) {
+      waypoints.push({ x: -1.2, z: 18.0 });
+      curX = -1.2;
+      curZ = 18.0;
+    }
+    if (npc.floor === 14 && curZ > 8.4) {
+      this.appendPerimeterRoute(waypoints, curX, curZ, 0.0, 8.4);
+    }
+    if (curZ > 8.4) {
+      waypoints.push({ x: npc.floor === 14 ? 0.0 : Math.max(-1.1, Math.min(1.1, curX * 0.25)), z: 8.4 });
       waypoints.push({ x: slot.x * 0.55, z: 3.3 });
-    } else if (npc.z > 3.5) {
+    } else if (curZ > 3.5) {
       waypoints.push({ x: slot.x * 0.55, z: 3.1 });
     }
     waypoints.push({ x: slot.x, z: slot.z, yaw: 0 });
@@ -604,6 +720,8 @@ export class HotelNPCSystem {
             { x: npc.x * 0.35, z: 1.55 },
             { x: npc.waitSlot.x, z: 2.35, yaw: Math.PI },
           ];
+        } else if (controller.floor === npc.targetFloor && controller.aligned() && controller.state === 'idle') {
+          controller.openDoor();
         } else if (
           controller.floor !== npc.targetFloor &&
           !controller.car.has(npc.targetFloor) &&
@@ -612,27 +730,44 @@ export class HotelNPCSystem {
           controller.callCar(npc.targetFloor);
         }
       } else if (npc.state === 'exiting') {
-        npc.transitTimer = (npc.transitTimer ?? 0) + clampedDt;
-        const done = this.stepAlongWaypoints(npc, clampedDt, null) || npc.transitTimer > 3.5;
-        if (npc.z >= 1.4 || done) {
-          npc.zone = 'lobby';
-          npc.floor = controller.floor;
-          npc.y = (npc.floor - 5) * PITCH;
-        } else {
+        const doorOpen = controller.aligned() && controller.floor === npc.targetFloor && controller.door >= 0.7;
+        if (npc.z < 1.4 && !doorOpen) {
+          npc.z = Math.min(npc.z, 0.35);
           npc.zone = 'cabin';
-          npc.y = controller.position - 5 * PITCH;
-        }
-
-        if (done) {
-          npc.x = npc.waitSlot.x;
-          npc.z = 2.35;
-          npc.zone = 'lobby';
           npc.floor = controller.floor;
-          npc.y = (npc.floor - 5) * PITCH;
+          npc.y = controller.position - 5 * PITCH;
+          npc.moving = false;
           npc.transitTimer = 0;
-          npc.tripCooldown = 14 + this.random() * 14;
-          controller.setObstruction(false, `npc-${npc.id}`);
-          this.planRoam(npc);
+          npc.state = 'riding';
+          if (controller.floor === npc.targetFloor && controller.aligned() && controller.state === 'idle') {
+            controller.openDoor();
+          } else if (controller.floor !== npc.targetFloor && !controller.car.has(npc.targetFloor)) {
+            controller.callCar(npc.targetFloor);
+          }
+        } else {
+          npc.transitTimer = (npc.transitTimer ?? 0) + clampedDt;
+          const stepped = this.stepAlongWaypoints(npc, clampedDt, null);
+          const done = stepped || ((doorOpen || npc.z >= 1.4) && npc.transitTimer > 3.5);
+          if (npc.z >= 1.4 || done) {
+            npc.zone = 'lobby';
+            npc.floor = controller.floor;
+            npc.y = (npc.floor - 5) * PITCH;
+          } else {
+            npc.zone = 'cabin';
+            npc.y = controller.position - 5 * PITCH;
+          }
+
+          if (done) {
+            npc.x = npc.waitSlot.x;
+            npc.z = 2.35;
+            npc.zone = 'lobby';
+            npc.floor = controller.floor;
+            npc.y = (npc.floor - 5) * PITCH;
+            npc.transitTimer = 0;
+            npc.tripCooldown = 14 + this.random() * 14;
+            controller.setObstruction(false, `npc-${npc.id}`);
+            this.planRoam(npc);
+          }
         }
       }
 

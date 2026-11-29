@@ -128,7 +128,12 @@ export function suiteTierForRoom(floor, roomNumber) {
   return num % 2 === 0 ? 'twin' : 'deluxe';
 }
 
-function buildExecutiveClubLounge(parent, floor, pickables) {
+function addFurnitureObstacle(world, floor, cx, cz, sx, sz) {
+  if (!world) return;
+  world.addObstacle(floor, cx - sx / 2, cx + sx / 2, cz - sz / 2, cz + sz / 2);
+}
+
+function buildExecutiveClubLounge(parent, floor, pickables, world = null) {
   const tag = FLOORS[floor];
   const lounge = new THREE.Group();
   lounge.name = `Executive_lounge_${tag}`;
@@ -162,15 +167,18 @@ function buildExecutiveClubLounge(parent, floor, pickables) {
     action: 'hotelLounge',
     floorIndex: floor,
     loungeType: 'sofa',
-    seatX: -6.9,
+    seatX: -7.05,
     seatZ: 4.5,
     seatYaw: -Math.PI / 2,
     label: `${tag}F 이그제큐티브 라운지 클럽 소파 착석 🛋️`,
   };
-  makeMesh(lounge, `West_lounge_sofa_base_${tag}`, [0.88, 0.44, 2.3], [-7.8, 0.22, 4.5], materials.velvetNavy, sofaData, pickables);
-  makeMesh(lounge, `West_lounge_sofa_back_${tag}`, [0.2, 0.88, 2.3], [-8.15, 0.44, 4.5], materials.velvetNavy, sofaData, pickables);
-  makeMesh(lounge, `West_lounge_table_${tag}`, [0.9, 0.08, 1.4], [-6.3, 0.46, 4.5], materials.marbleFloor, sofaData, pickables);
+  makeMesh(lounge, `West_lounge_sofa_base_${tag}`, [0.88, 0.44, 2.3], [-7.95, 0.22, 4.5], materials.velvetNavy, sofaData, pickables);
+  makeMesh(lounge, `West_lounge_sofa_back_${tag}`, [0.2, 0.88, 2.3], [-8.3, 0.44, 4.5], materials.velvetNavy, sofaData, pickables);
+  makeMesh(lounge, `West_lounge_table_${tag}`, [0.9, 0.08, 1.4], [-6.15, 0.46, 4.5], materials.marbleFloor, sofaData, pickables);
   makeMesh(lounge, `West_lounge_chair_${tag}`, [0.76, 0.44, 0.8], [-5.2, 0.22, 5.5], materials.velvetEmerald, sofaData, pickables);
+  addFurnitureObstacle(world, floor, -7.95, 4.5, 0.88, 2.3);
+  addFurnitureObstacle(world, floor, -6.15, 4.5, 0.9, 1.4);
+  addFurnitureObstacle(world, floor, -5.2, 5.5, 0.76, 0.8);
 
   // Executive Bar & Espresso Counter along South Wall (x = -6.2, z = 7.05)
   const barData = {
@@ -187,6 +195,7 @@ function buildExecutiveClubLounge(parent, floor, pickables) {
   makeMesh(lounge, `West_lounge_bar_shelf_${tag}`, [3.1, 1.3, 0.2], [-6.2, 1.9, 7.62], materials.gold, barData, pickables);
   makeMesh(lounge, `West_lounge_espresso_${tag}`, [0.55, 0.42, 0.42], [-7.2, 1.25, 7.05], materials.chrome, barData, pickables);
   makeMesh(lounge, `West_lounge_wine_${tag}`, [0.16, 0.36, 0.16], [-5.5, 1.22, 7.05], materials.velvetBurgundy, barData, pickables);
+  addFurnitureObstacle(world, floor, -6.2, 7.05, 3.4, 0.72);
 
   const tierTitle =
     floor === 10 ? 'EXECUTIVE BUSINESS & WINE CLUB LOUNGE' : 'JUNIOR EXECUTIVE TEA & ESPRESSO LOUNGE';
@@ -210,7 +219,7 @@ function buildExecutiveClubLounge(parent, floor, pickables) {
   );
 }
 
-function buildFurnishedSuite(parent, { floor, number, side, pickables }) {
+function buildFurnishedSuite(parent, { floor, number, side, pickables, world = null }) {
   const tier = suiteTierForRoom(floor, number);
   const suite = new THREE.Group();
   suite.name = `Suite_interior_${number}`;
@@ -278,7 +287,7 @@ function buildFurnishedSuite(parent, { floor, number, side, pickables }) {
 
   // 3) Furnished Suite Zones (scaled cleanly to Suite Tier without blocking entry path)
   const bedX = is302 ? 10.6 : side < 0 ? -7.2 : 6.6;
-  const bedZ = mainCz - 0.4;
+  const bedZ = is302 ? 10.2 : mainCz - 0.4;
   const rugMat = tier === 'presidential' || tier === 'royal' ? materials.velvetBurgundy : tier === 'sky' ? materials.velvetEmerald : materials.velvetNavy;
   makeMesh(suite, `Suite_rug_${number}`, [3.4, 0.012, 3.1], [bedX, 0.01, bedZ], rugMat);
 
@@ -288,7 +297,7 @@ function buildFurnishedSuite(parent, { floor, number, side, pickables }) {
     floorIndex: floor,
     tier,
     amenityType: 'bed',
-    seatX: bedX + (side < 0 ? 1.15 : -1.15),
+    seatX: bedX + (side < 0 ? (tier === 'twin' ? 1.85 : 1.55) : tier === 'twin' ? -1.85 : -1.55),
     seatZ: bedZ,
     seatYaw: side < 0 ? 0.6 : -0.6,
     label: `${number}호 베드 휴식 (${tier.toUpperCase()}) 🛏️`,
@@ -300,6 +309,7 @@ function buildFurnishedSuite(parent, { floor, number, side, pickables }) {
       makeMesh(suite, `Suite_twin_mat_${number}`, [1.12, 0.2, 2.1], [bedX + dx, 0.4, bedZ], materials.linen, bedInfo, pickables);
     }
     makeMesh(suite, `Suite_twin_hdr_${number}`, [3.2, 1.1, 0.12], [bedX, 0.72, bedZ - 1.15], materials.velvetNavy);
+    addFurnitureObstacle(world, floor, bedX, bedZ, 3.05, 2.15);
   } else {
     // King or Canopy Royal Bed
     makeMesh(suite, `Suite_bed_base_${number}`, [2.15, 0.34, 2.28], [bedX, 0.17, bedZ], materials.walnut, bedInfo, pickables);
@@ -317,19 +327,25 @@ function buildFurnishedSuite(parent, { floor, number, side, pickables }) {
       }
       makeMesh(suite, `Suite_canopy_frame_${number}`, [2.2, 0.08, 2.3], [bedX, 2.42, bedZ], materials.gold);
     }
+    addFurnitureObstacle(world, floor, bedX, bedZ, 2.15, 2.28);
   }
-  for (const lx of [bedX - 1.5, bedX + 1.5]) {
+  const nightstandXs = tier === 'twin' ? [bedX] : [bedX - 1.5, bedX + 1.5];
+  for (const lx of nightstandXs) {
     makeMesh(suite, `Suite_nightstand_${number}`, [0.44, 0.5, 0.44], [lx, 0.25, bedZ - 0.92], materials.walnut);
     makeMesh(suite, `Suite_lamp_${number}`, [0.22, 0.34, 0.22], [lx, 0.68, bedZ - 0.92], materials.warmGlow);
   }
 
-  // Wall-mounted Smart TV facing the Bed / Lounge
+  // Wall-mounted Smart TV facing the Bed / Lounge (shifted south of nightstands to avoid overlap)
   const tvWallX = is302 ? mainXMax - 0.12 : outerWallX + (side < 0 ? 0.14 : -0.14);
-  makeMesh(suite, `Suite_tv_console_${number}`, [0.42, 0.6, 2.2], [tvWallX + (side < 0 ? 0.24 : -0.24), 0.3, bedZ], materials.walnut);
-  makeMesh(suite, `Suite_tv_screen_${number}`, [0.06, 1.05, 1.85], [tvWallX + (side < 0 ? 0.04 : -0.04), 1.55, bedZ], materials.black);
+  makeMesh(suite, `Suite_tv_console_${number}`, [0.42, 0.6, 1.8], [tvWallX + (side < 0 ? 0.24 : -0.24), 0.3, bedZ + 0.55], materials.walnut);
+  makeMesh(suite, `Suite_tv_screen_${number}`, [0.06, 1.05, 1.65], [tvWallX + (side < 0 ? 0.04 : -0.04), 1.55, bedZ + 0.55], materials.black);
 
   // Parlor Sofa & Marble Coffee Table (all rooms & suites)
-  const parlorX = is302 ? 9.1 : side < 0 ? -3.0 : 2.9;
+  const parlorX = is302 ? 10.3 : side < 0 ? -3.0 : 2.9;
+  const sofaZ = is302 ? 5.0 : mainCz - 1.3;
+  const sofaBackZ = sofaZ - 0.35;
+  const tableZ = is302 ? 6.6 : mainCz + 0.25;
+  const sofaSeatZ = is302 ? 5.85 : mainCz - 0.48;
   const sofaInfo = {
     action: 'suiteAmenity',
     room: String(number),
@@ -337,13 +353,15 @@ function buildFurnishedSuite(parent, { floor, number, side, pickables }) {
     tier,
     amenityType: 'sofa',
     seatX: parlorX,
-    seatZ: mainCz - 0.3,
+    seatZ: sofaSeatZ,
     seatYaw: Math.PI,
     label: `${number}호 응접 라운지 소파 휴식 🛋️`,
   };
-  makeMesh(suite, `Suite_sofa_base_${number}`, [2.1, 0.42, 0.85], [parlorX, 0.21, mainCz - 1.2], rugMat, sofaInfo, pickables);
-  makeMesh(suite, `Suite_sofa_back_${number}`, [2.1, 0.46, 0.2], [parlorX, 0.62, mainCz - 1.55], rugMat, sofaInfo, pickables);
-  makeMesh(suite, `Suite_coffee_table_${number}`, [1.25, 0.42, 0.68], [parlorX, 0.21, mainCz - 0.15], materials.marbleFloor, sofaInfo, pickables);
+  makeMesh(suite, `Suite_sofa_base_${number}`, [2.1, 0.42, 0.85], [parlorX, 0.21, sofaZ], rugMat, sofaInfo, pickables);
+  makeMesh(suite, `Suite_sofa_back_${number}`, [2.1, 0.46, 0.2], [parlorX, 0.62, sofaBackZ], rugMat, sofaInfo, pickables);
+  makeMesh(suite, `Suite_coffee_table_${number}`, [1.25, 0.42, 0.68], [parlorX, 0.21, tableZ], materials.marbleFloor, sofaInfo, pickables);
+  addFurnitureObstacle(world, floor, parlorX, sofaZ, 2.1, 0.85);
+  addFurnitureObstacle(world, floor, parlorX, tableZ, 1.25, 0.68);
 
   // Private Espresso / Champagne Bar (Junior Suites & above)
   if (tier !== 'deluxe' && tier !== 'twin') {
@@ -363,6 +381,7 @@ function buildFurnishedSuite(parent, { floor, number, side, pickables }) {
     makeMesh(suite, `Suite_bar_body_${number}`, [2.4, 0.96, 0.75], [barX, 0.48, barZ], materials.walnut, barInfo, pickables);
     makeMesh(suite, `Suite_bar_top_${number}`, [2.5, 0.06, 0.85], [barX, 0.99, barZ], materials.marbleFloor, barInfo, pickables);
     makeMesh(suite, `Suite_bar_bottles_${number}`, [0.9, 0.36, 0.28], [barX, 1.2, barZ], materials.gold, barInfo, pickables);
+    addFurnitureObstacle(world, floor, barX, barZ, 2.4, 0.75);
   }
 
   // Marble Soaking Spa / Jacuzzi Tub overlooking the skyline (7F Sky Suites & 9F Presidential/Royal Suites)
@@ -382,6 +401,7 @@ function buildFurnishedSuite(parent, { floor, number, side, pickables }) {
     };
     makeMesh(suite, `Suite_spa_deck_${number}`, [2.15, 0.52, 1.35], [spaX, 0.26, spaZ], materials.stone, spaInfo, pickables);
     makeMesh(suite, `Suite_spa_tub_${number}`, [1.75, 0.14, 0.98], [spaX, 0.5, spaZ], materials.spaWater, spaInfo, pickables);
+    addFurnitureObstacle(world, floor, spaX, spaZ, 2.15, 1.35);
   }
 
   // 9F Presidential/Royal legacy showpiece branch kept for any explicit caller
@@ -398,7 +418,7 @@ function buildFurnishedSuite(parent, { floor, number, side, pickables }) {
   }
 }
 
-function buildGrandPenthouse901(parent, pickables) {
+function buildGrandPenthouse901(parent, pickables, world = null) {
   const suite = new THREE.Group();
   suite.name = 'Suite_interior_901';
   parent.add(suite);
@@ -476,6 +496,10 @@ function buildGrandPenthouse901(parent, pickables) {
   }
   makeMesh(suite, 'Suite_coffee_table_901', [1.9, 0.4, 1.05], [0, 0.2, 13.7], materials.marbleFloor, sofaInfo, pickables);
   makeMesh(suite, 'Suite_coffee_tray_901', [0.7, 0.05, 0.45], [0, 0.425, 13.7], materials.gold, sofaInfo, pickables);
+  addFurnitureObstacle(world, 13, 0, 15.2, 3.6, 0.9);
+  addFurnitureObstacle(world, 13, 0, 13.7, 1.9, 1.05);
+  addFurnitureObstacle(world, 13, -1.35, 13.8, 0.9, 2.4);
+  addFurnitureObstacle(world, 13, 1.35, 13.8, 0.9, 2.4);
 
   const chandelier = new THREE.Group();
   chandelier.name = 'Suite_chandelier_901';
@@ -516,12 +540,14 @@ function buildGrandPenthouse901(parent, pickables) {
     makeMesh(suite, 'Suite_piano_leg_901', [0.1, 0.56, 0.1], [lx, 0.42, lz], materials.black, pianoInfo, pickables);
   }
   makeMesh(suite, 'Suite_piano_bench_901', [1.1, 0.48, 0.44], [-4.6, 0.38, 16.75], materials.velvetBurgundy, pianoInfo, pickables);
+  addFurnitureObstacle(world, 13, -4.6, 18.3, 1.75, 2.1);
 
   // 5) Zone 3: West Wing Royal Master Bedroom Sanctuary ([-8.8, 12.4])
   const bedInfo = info('bed', -6.8, 12.4, Math.PI / 2, '901호 로열 마스터 수퍼 킹 베드 휴식 🛏️');
   makeMesh(suite, 'Suite_master_platform_901', [4.2, 0.1, 4.4], [-8.8, 0.05, 12.4], materials.walnut);
   makeMesh(suite, 'Suite_master_rug_901', [3.8, 0.012, 4.0], [-8.8, 0.106, 12.4], materials.velvetBurgundy);
   makeMesh(suite, 'Suite_bed_base_901', [2.6, 0.36, 2.4], [-8.9, 0.28, 12.4], materials.walnut, bedInfo, pickables);
+  addFurnitureObstacle(world, 13, -8.9, 12.4, 2.6, 2.4);
   makeMesh(suite, 'Suite_bed_mattress_901', [2.48, 0.26, 2.32], [-8.9, 0.59, 12.4], materials.linen, bedInfo, pickables);
   makeMesh(suite, 'Suite_bed_runner_901', [0.64, 0.03, 2.34], [-8.15, 0.73, 12.4], materials.velvetBurgundy, bedInfo, pickables);
   makeMesh(suite, 'Suite_bed_headboard_901', [0.16, 1.38, 2.7], [-10.18, 0.85, 12.4], materials.gold);
@@ -546,11 +572,12 @@ function buildGrandPenthouse901(parent, pickables) {
   makeMesh(suite, 'Suite_tv_screen_901', [0.06, 1.24, 2.35], [-11.62, 1.62, 12.4], materials.black);
 
   // 6) Zone 4: South-West Panoramic Sky Spa & Heated Jacuzzi ([-9.2, 19.3])
-  const spaInfo = info('spa', -7.1, 19.3, Math.PI / 2, '901호 마블 스카이 자쿠지 스파 🛁');
+  const spaInfo = info('spa', -6.4, 19.3, Math.PI / 2, '901호 마블 스카이 자쿠지 스파 🛁');
   makeMesh(suite, 'Suite_spa_deck_901', [4.2, 0.56, 3.0], [-9.2, 0.28, 19.3], materials.stone, spaInfo, pickables);
+  addFurnitureObstacle(world, 13, -9.2, 19.3, 4.2, 3.0);
   makeMesh(suite, 'Suite_spa_step_901', [0.48, 0.28, 2.8], [-6.86, 0.14, 19.3], materials.stone, spaInfo, pickables);
   makeMesh(suite, 'Suite_spa_tub_901', [3.4, 0.16, 2.2], [-9.2, 0.54, 19.3], materials.spaWater, spaInfo, pickables);
-  makeMesh(suite, 'Suite_spa_led_901', [3.5, 0.04, 2.3], [-9.2, 0.5, 19.3], materials.kioskGlow);
+  makeMesh(suite, 'Suite_spa_led_901', [3.5, 0.04, 2.3], [-9.2, 0.625, 19.3], materials.kioskGlow);
   for (const lx of [-8.2, -10.2]) {
     makeMesh(suite, 'Suite_spa_lounger_901', [0.76, 0.34, 1.55], [lx, 0.17, 16.9], materials.linen, spaInfo, pickables);
   }
@@ -560,6 +587,7 @@ function buildGrandPenthouse901(parent, pickables) {
   makeMesh(suite, 'Suite_wine_cellar_901', [5.6, 2.8, 0.36], [7.2, 1.4, 8.45], materials.walnut, barInfo, pickables);
   makeMesh(suite, 'Suite_wine_cellar_glow_901', [5.1, 2.35, 0.04], [7.2, 1.42, 8.65], materials.warmGlow);
   makeMesh(suite, 'Suite_bar_body_901', [4.6, 1.0, 0.85], [7.2, 0.5, 10.3], materials.walnut, barInfo, pickables);
+  addFurnitureObstacle(world, 13, 7.2, 10.3, 4.6, 0.85);
   makeMesh(suite, 'Suite_bar_top_901', [4.76, 0.07, 0.98], [7.2, 1.03, 10.3], materials.marbleFloor, barInfo, pickables);
   makeMesh(suite, 'Suite_bar_champagne_901', [1.4, 0.38, 0.32], [7.2, 1.26, 10.3], materials.gold, barInfo, pickables);
   makeMesh(suite, 'Suite_bar_espresso_901', [0.55, 0.42, 0.44], [5.5, 1.28, 10.3], materials.chrome, barInfo, pickables);
@@ -580,12 +608,13 @@ function buildGrandPenthouse901(parent, pickables) {
   const diningInfo = info('dining', 7.0, 17.2, Math.PI, '901호 10인 로열 뱅큇 다이닝 살롱 🍽️');
   makeMesh(suite, 'Suite_dining_rug_901', [6.2, 0.012, 3.8], [7.0, 0.01, 18.8], materials.velvetNavy);
   makeMesh(suite, 'Suite_dining_table_901', [4.8, 0.09, 1.55], [7.0, 0.78, 18.8], materials.marbleFloor, diningInfo, pickables);
+  addFurnitureObstacle(world, 13, 7.0, 18.8, 4.8, 1.55);
   for (const px of [5.5, 8.5]) {
     makeMesh(suite, 'Suite_dining_base_901', [0.65, 0.74, 0.75], [px, 0.37, 18.8], materials.gold, diningInfo, pickables);
   }
   makeMesh(suite, 'Suite_dining_candelabra_901', [1.2, 0.42, 0.28], [7.0, 1.04, 18.8], materials.gold, diningInfo, pickables);
   for (const cx of [5.2, 6.4, 7.6, 8.8]) {
-    for (const cz of [17.85, 19.75]) {
+    for (const cz of [17.7, 19.9]) {
       makeMesh(suite, 'Suite_dining_chair_901', [0.5, 0.88, 0.5], [cx, 0.44, cz], materials.velvetBurgundy, diningInfo, pickables);
     }
   }
@@ -598,7 +627,7 @@ function buildGrandPenthouse901(parent, pickables) {
   }
 }
 
-export function decorateFloor(room, floor, { expanded = false, pickables = null } = {}) {
+export function decorateFloor(room, floor, { expanded = false, pickables = null, world = null } = {}) {
   const usage = floorUsage(floor);
   const meta = floorMeta(floor, FLOORS[floor]);
   room.userData.floorUsage = usage.ko;
@@ -683,7 +712,7 @@ export function decorateFloor(room, floor, { expanded = false, pickables = null 
   // Guest floor lounges (5F–6F Executive floors only) and Walk-In Rooms / Suites (2F–9F)
   if (usage.kind === 'guest') {
     if (EXECUTIVE_LOUNGE_FLOORS.includes(floor)) {
-      buildExecutiveClubLounge(room, floor, pickables);
+      buildExecutiveClubLounge(room, floor, pickables, world);
     } else {
       const tag = FLOORS[floor];
       box(`West_wall_art_frame_${tag}`, [0.05, 1.22, 1.02], [-2.46, 1.62, 2.35], materials.gold);
@@ -713,7 +742,7 @@ export function decorateFloor(room, floor, { expanded = false, pickables = null 
 
       const panelL = makeMesh(doorPivotL, 'Guest_room_door_901', [0.88, 2.28, 0.06], [0.44, 1.14, 0], materials.walnut, doorData, pickables);
       panelL.userData.dynamic = true;
-      makeMesh(doorPivotL, 'Door_trim_901_L', [0.64, 1.84, 0.072], [0.44, 1.14, 0], materials.gold);
+      makeMesh(doorPivotL, 'Door_trim_901_L', [0.64, 1.84, 0.064], [0.44, 1.14, 0], materials.gold);
       for (const hz of [-0.065, 0.065]) {
         const handleL = makeMesh(doorPivotL, 'Room_handle_901', [0.16, 0.055, 0.07], [0.74, 1.06, hz], materials.gold, doorData, pickables);
         handleL.userData.dynamic = true;
@@ -738,7 +767,7 @@ export function decorateFloor(room, floor, { expanded = false, pickables = null 
 
       const panelR = makeMesh(doorPivotR, 'Guest_room_door_901_R', [0.88, 2.28, 0.06], [-0.44, 1.14, 0], materials.walnut, doorData, pickables);
       panelR.userData.dynamic = true;
-      makeMesh(doorPivotR, 'Door_trim_901_R', [0.64, 1.84, 0.072], [-0.44, 1.14, 0], materials.gold);
+      makeMesh(doorPivotR, 'Door_trim_901_R', [0.64, 1.84, 0.064], [-0.44, 1.14, 0], materials.gold);
       for (const hz of [-0.065, 0.065]) {
         const handleR = makeMesh(doorPivotR, 'Room_handle_901_R', [0.16, 0.055, 0.07], [-0.74, 1.06, hz], materials.gold, doorData, pickables);
         handleR.userData.dynamic = true;
@@ -749,7 +778,7 @@ export function decorateFloor(room, floor, { expanded = false, pickables = null 
       }
       box('Room_frame_top_901', [1.94, 0.06, 0.09], [0, 2.32, 3.56], materials.gold);
 
-      buildGrandPenthouse901(room, pickables);
+      buildGrandPenthouse901(room, pickables, world);
     } else {
       const doorPositions = [-1.38, 1.38];
       for (const [i, x] of doorPositions.entries()) {
@@ -801,6 +830,7 @@ export function decorateFloor(room, floor, { expanded = false, pickables = null 
           number: String(number),
           side: i === 0 ? -1 : 1,
           pickables,
+          world,
         });
       }
     }

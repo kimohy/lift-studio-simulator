@@ -275,13 +275,22 @@ export class EscalatorView {
   }
 
   update(time, paused, stopped = false) {
-    if (!paused && !stopped) this.time = time;
+    const tNow = Number.isFinite(time) ? time : 0;
+    const delta = this.lastInputTime == null ? 0 : Math.max(0, Math.min(0.25, tNow - this.lastInputTime));
+    this.lastInputTime = tNow;
+    const running = !paused && !stopped;
+    if (running) {
+      this.activeTime = (this.activeTime ?? 0) + (this._initialized ? delta : tNow);
+    }
+    if (this._initialized && (!running || delta === 0)) return;
+    this._initialized = true;
+    const animTime = this.activeTime ?? 0;
     const matrix = (this.stepMatrix ??= new THREE.Matrix4());
     for (const flight of this.flights) {
       if (!this.root.visible || !flight.group.visible) continue;
       const edgeSign = Math.sign(flight.layout.start - flight.layout.end) || 1;
       for (let i = 0; i < flight.stepCount; i++) {
-        const t = (((i / flight.stepCount + ((this.time || 0) * ESCALATOR.speed) / flight.run * flight.direction) % 1) + 1) % 1;
+        const t = (((i / flight.stepCount + (animTime * ESCALATOR.speed) / flight.run * flight.direction) % 1) + 1) % 1;
         const x = flight.layout.start + t * (flight.layout.end - flight.layout.start);
         const y = t * flight.height - 0.085;
         matrix.makeTranslation(x, y, flight.z);

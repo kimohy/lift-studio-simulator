@@ -26,9 +26,10 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Install and Build
+      - name: Install, Test, and Build
         run: |
           npm ci
+          npm test
           npm run build
 
       - name: Deploy ./dist to gh-pages branch

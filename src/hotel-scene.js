@@ -321,7 +321,7 @@ export class HotelScene {
     for (const x of [-6.8, 6.6]) {
       this.box(g, 'Lobby_front_glazing', [x < 0 ? 10.6 : 10.2, 3.3, 0.06], [x, 1.65, 26], m.glass);
     }
-    for (const x of [-11.8, -8, -4, -1.3, 1.3, 4, 8, 11.8]) {
+    for (const x of [-11.8, -8, -4, -1.52, 1.52, 4, 8, 11.8]) {
       this.box(g, 'Window_mullion', [0.06, 3.35, 0.12], [x, 1.675, 26], m.metal);
     }
     this.box(g, 'Glass_entry_header', [2.9, 0.38, 0.16], [0, 3.19, 26], m.metal);
@@ -415,8 +415,8 @@ export class HotelScene {
       }
       this.world.addObstacle(5, x - 1.5, x + 1.5, z - 0.6, z + 0.6);
     };
-    sofa(-7.6, 11.5, 0, 12.45, Math.PI);
-    sofa(-7.6, 15.6, Math.PI, 14.65, 0);
+    sofa(-7.6, 11.5, Math.PI, 12.45, Math.PI);
+    sofa(-7.6, 15.6, 0, 14.65, 0);
     this.box(g, 'Lounge_rug', [5.1, 0.009, 5.3], [-7.6, 0.016, 13.5], m.fabric);
     this.box(g, 'Lounge_coffee_table', [1.6, 0.07, 0.85], [-7.6, 0.57, 13.6], m.marble, 5);
     for (const x of [-8.2, -7]) {
@@ -901,8 +901,11 @@ export class HotelScene {
     const stone = new THREE.MeshStandardMaterial({ color: 0xc4bdaf, roughness: 0.7 });
     for (let floor = 2; floor <= 10; floor++) {
       const y = (floor - 1) * 3.5 + 1.65;
+      if (floor === 10) {
+        this.shaftClearSlab(g, 'Guest_floor_spandrel', 28, 0.52, 27, 0, 31.04, 12.5, stone);
+        continue;
+      }
       this.shaftClearSlab(g, 'Guest_floor_spandrel', 28, 0.66, 27, 0, y - 1.35, 12.5, stone);
-      if (floor === 10) continue;
       for (const x of [-11.9, -8.5, -5.1, -1.7, 1.7, 5.1, 8.5, 11.9]) {
         this.box(g, 'Guest_room_window', [2.45, 2.2, 0.08], [x, y, 26.07], m.glass);
         this.box(g, 'Facade_vertical_pier', [0.3, 2.86, 0.3], [x + 1.6, y, 26], stone);
@@ -1033,6 +1036,20 @@ export class HotelScene {
     }
   }
 
+  resetTimers() {
+    for (const s of this.staff ?? []) {
+      s.waveStart = -100;
+      s.waveUntil = 0;
+    }
+    for (const c of this.cars ?? []) {
+      c.userData.flashStart = 0;
+      c.userData.flashUntil = 0;
+      if (c.userData?.headlampMat) {
+        c.userData.headlampMat.emissiveIntensity = 0.65;
+      }
+    }
+  }
+
   update(time, player) {
     if (!this.root.visible) return;
     if (this.floors[5]?.visible) {
@@ -1070,6 +1087,6 @@ export class HotelScene {
           ? g.userData.floorIndex === 5
           : Math.abs(g.userData.floorIndex - floor) <= 1;
     }
-    this.exterior.visible = exterior || (game && floor === 5);
+    this.exterior.visible = exterior || (game && (floor === 5 || floor === 14 || player?.zone === 'ramp'));
   }
 }

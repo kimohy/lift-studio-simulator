@@ -66,6 +66,12 @@ export class MallScene {
     scene.add(this.crowdGroup);
 
     this.floors = [];
+    this.floorByIndex = new Map();
+    this.atriumFeatures = [];
+    this.waterfallFeature = null;
+    this.kineticFeature = null;
+    this._visibilityApplied = false;
+    this._copButtonTexCache = new Map();
     this.signs = [];
     this.dmxStrips = [];
     this.waterfallSheets = [];
@@ -78,6 +84,7 @@ export class MallScene {
     this.mallAccessibleButtons = [];
     this.mallCarUnits = [];
     this.mallPeople = [];
+    this.parkedCars = [];
     this.mallCars = [];
     this.ropeMeshes = [];
     this.kineticOrbs = [];
@@ -186,6 +193,7 @@ export class MallScene {
       g.position.y = (f - 5) * PITCH;
       this.root.add(g);
       this.floors.push(g);
+      this.floorByIndex.set(f, g);
 
       if (f < 5) this.buildParking(g, f);
       else if (f === 5) this.buildAtriumM1F(g);
@@ -200,6 +208,7 @@ export class MallScene {
     this.buildExterior();
     this.buildPanoramicElevator();
     this.buildMallCrowd();
+    this.setCinemaMovie(0);
 
     this.root.visible = false;
     this.exterior.visible = false;
@@ -436,7 +445,7 @@ export class MallScene {
       c.add(wheel);
     }
     group.add(c);
-    this.mallCars.push(c);
+    this.parkedCars.push(c);
     this.world.addObstacle(f, x - 0.92, x + 0.92, z - 2.15, z + 2.15);
   }
 
@@ -538,7 +547,7 @@ export class MallScene {
       [-35.5, 28.4],
       [-24.3, 28.4],
       [-18.7, 28.4],
-      [-41.1, 11.0],
+      [-39.6, 11.0],
       [-18.7, 11.0],
     ].entries()) {
       this.car(g, x, z, palette[(i + f) % palette.length], f, models[(i + f) % models.length]);
@@ -692,11 +701,11 @@ export class MallScene {
       this.hotelLinkDoors.push(door);
     }
 
-    // Floor Slab Ceiling Rings (y = 7.0m = M2F floor!) leaving giant atrium void x ∈ [-40,-22], z ∈ [12.8,27.2] & Dual Lift shaft cutout
-    this.slabWithCutouts(g, 'Mall_M1F_ceil_N', -50, -14, 4, 12.8, MALL_STORY_H - 0.11, 0.22, m.white, [SHAFT_CUTOUT]);
-    this.box(g, 'Mall_M1F_ceil_S', [36, 0.22, 8.8], [-32, MALL_STORY_H - 0.11, 31.6], m.white);
-    this.box(g, 'Mall_M1F_ceil_W', [10, 0.22, 14.4], [-45, MALL_STORY_H - 0.11, 20], m.white);
-    this.box(g, 'Mall_M1F_ceil_E', [8, 0.22, 14.4], [-18, MALL_STORY_H - 0.11, 20], m.white);
+    // Floor Slab Ceiling Rings (kept 2cm clear below M2F terrazzo bottom at y = 6.80m to eliminate Z-fighting)
+    this.slabWithCutouts(g, 'Mall_M1F_ceil_N', -50, -14, 4, 12.8, MALL_STORY_H - 0.30, 0.16, m.white, [SHAFT_CUTOUT]);
+    this.box(g, 'Mall_M1F_ceil_S', [36, 0.16, 8.8], [-32, MALL_STORY_H - 0.30, 31.6], m.white);
+    this.box(g, 'Mall_M1F_ceil_W', [10, 0.16, 14.4], [-45, MALL_STORY_H - 0.30, 20], m.white);
+    this.box(g, 'Mall_M1F_ceil_E', [8, 0.16, 14.4], [-18, MALL_STORY_H - 0.30, 20], m.white);
 
     // 3 M1F Flagship Luxury Stores (flush to outer walls with zero rear dead space) & Roastery Cafe
     this.buildStorefront(g, 5, {
@@ -769,11 +778,11 @@ export class MallScene {
     const poolWater = this.box(g, 'Mall_waterfall_pool', [7.4, 0.12, 3.2], [-19.0, 0.24, 32.2], m.water);
     poolWater.userData.dynamic = true;
     for (let j = 0; j < 6; j++) {
-      const jet = new THREE.Mesh(unitCyl, m.cyanLed);
+      const jet = new THREE.Mesh(unitCyl, m.cyanLed.clone());
       jet.name = `Mall_fountain_jet_${j}`;
       jet.scale.set(0.09, 0.4, 0.09);
       jet.position.set(-21.8 + j * 1.12, 0.35, 32.2);
-      jet.userData = { dynamic: true, baseX: -21.8 + j * 1.12, phase: j * 0.65 };
+      jet.userData = { dynamic: true, ownMaterial: true, baseX: -21.8 + j * 1.12, phase: j * 0.65 };
       this.markInteractive(jet, { action: 'mallFountainShow', floorIndex: 5, label: '워터폴 뮤지컬 분수쇼 시작' });
       g.add(jet);
       this.fountainJets.push(jet);
@@ -790,7 +799,7 @@ export class MallScene {
     pianoGroup.position.set(-31.0, 0, 28.5);
     g.add(pianoGroup);
     const pianoInfo = { action: 'mallPiano', floorIndex: 5, label: '아트리움 그랜드 피아노 연주 🎹' };
-    this.box(pianoGroup, 'Piano_body', [1.8, 0.32, 1.4], [0, 0.86, 0], m.black, 5, pianoInfo);
+    this.box(pianoGroup, 'Piano_body', [1.8, 0.32, 1.4], [0, 0.86, 0], m.black, null, pianoInfo);
     const pianoLid = this.box(pianoGroup, 'Piano_lid', [1.7, 0.06, 1.2], [0, 1.22, -0.15], m.black, null, pianoInfo);
     pianoLid.rotation.x = 0.38;
     this.box(pianoGroup, 'Piano_keys', [1.5, 0.08, 0.34], [0, 0.82, 0.68], m.white, null, pianoInfo);
@@ -816,7 +825,7 @@ export class MallScene {
       label: '키네틱 라이트쇼 트리거',
     });
     for (let s = 0; s < 3; s++) {
-      this.box(g, `Mall_waterfall_step_${s}`, [5.2, 0.28 * (s + 1), 0.65], [-24.6, 0.14 * (s + 1), 30.8 - s * 0.7], m.warmWood, 5, {
+      this.box(g, `Mall_waterfall_step_${s}`, [5.0, 0.28 * (s + 1), 0.65], [-25.7, 0.14 * (s + 1), 30.8 - s * 0.7], m.warmWood, 5, {
         action: 'mallWaterfall',
         floorIndex: 5,
         label: '워터폴 가든 계단 라운지',
@@ -954,7 +963,7 @@ export class MallScene {
         this.djEqBars.push(eq);
       }
 
-      const libDeskInfo = { action: 'mallLibrarySeat', floorIndex: f, seatX: -43.5, seatZ: 20.0, seatYaw: Math.PI / 2, label: '별마당 도서관 열람석 착석 📖' };
+      const libDeskInfo = { action: 'mallLibrarySeat', floorIndex: f, seatX: -42.5, seatZ: 20.0, seatYaw: Math.PI / 2, label: '별마당 도서관 열람석 착석 📖' };
       this.box(g, 'Mall_library_desk', [1.2, 0.76, 3.6], [-43.5, 0.38, 20.0], m.warmWood, f, libDeskInfo);
       this.box(g, 'Mall_library_lamp', [0.35, 0.35, 0.35], [-43.5, 0.94, 20.0], m.warmLed, null, libDeskInfo);
     }
@@ -1023,7 +1032,17 @@ export class MallScene {
       }
 
       const tlInfo = { action: 'mallTeamLab', floorIndex: f, label: '인피니티 라이트 미디어아트 룸 체험 🌌' };
-      this.box(g, 'Mall_teamlab_room', [7.2, 4.6, 5.4], [-46.2, 2.3, 30.2], m.black);
+      const tlRoom = new THREE.Group();
+      tlRoom.name = 'Mall_teamlab_room';
+      g.add(tlRoom);
+      this.box(tlRoom, 'Mall_teamlab_floor', [7.2, 0.06, 5.4], [-46.2, 0.03, 30.2], m.black);
+      this.box(tlRoom, 'Mall_teamlab_ceil', [7.2, 0.16, 5.4], [-46.2, 4.52, 30.2], m.black);
+      this.box(tlRoom, 'Mall_teamlab_wall_W', [0.16, 4.6, 5.4], [-49.72, 2.3, 30.2], m.black, f);
+      this.box(tlRoom, 'Mall_teamlab_wall_N', [7.2, 4.6, 0.16], [-46.2, 2.3, 27.58], m.black, f);
+      this.box(tlRoom, 'Mall_teamlab_wall_S', [7.2, 4.6, 0.16], [-46.2, 2.3, 32.82], m.black, f);
+      this.box(tlRoom, 'Mall_teamlab_wall_EN', [0.16, 4.6, 1.4], [-42.68, 2.3, 28.2], m.black, f);
+      this.box(tlRoom, 'Mall_teamlab_wall_ES', [0.16, 4.6, 1.4], [-42.68, 2.3, 32.2], m.black, f);
+      this.box(tlRoom, 'Mall_teamlab_header_E', [0.16, 1.5, 2.6], [-42.68, 3.85, 30.2], m.black);
       this.sign(g, 'Mall_teamlab_sign', ['INFINITE LIGHT GARDEN · teamLab', '디지털 미디어아트 체험관'], [-42.55, 3.6, 30.2], [3.6, 0.72], Math.PI / 2);
       for (let i = 0; i < 6; i++) {
         const px = -48.2 + (i % 3) * 2.0;
@@ -1127,9 +1146,9 @@ export class MallScene {
       this.cyl(g, 'Mall_dining_table_terrace', 0.85, 0.85, 0.78, [-31.0, 0.39, 12.0], m.terrazzo, f, {
         action: 'mallDiningSeat',
         floorIndex: f,
-        seatX: -31.0,
-        seatZ: 11.4,
-        seatYaw: Math.PI,
+        seatX: -32.3,
+        seatZ: 11.8,
+        seatYaw: -Math.PI * 0.6,
         label: 'M4F 아트리움 테라스 테이블 착석 🍽️',
       });
 
@@ -1201,7 +1220,7 @@ export class MallScene {
     this.box(g, 'Cinema_north_lintel', [2.2, 3.4, 0.25], [-41.9, 4.7, 13.6], m.charcoal);
     this.box(g, 'Cinema_ceiling', [10.4, 0.25, 22.0], [-44.8, 6.4, 24.5], m.charcoal);
     this.box(g, 'Cinema_marquee_strip', [9.0, 0.1, 0.14], [-44.5, 5.9, 13.45], m.cyanLed);
-    this.sign(g, 'Cinema_auditorium_sign', ['IMAX LASER · HALL 1', 'NOW PLAYING · THE GRAND HORIZON'], [-44.5, 5.3, 13.42], [4.8, 0.85], 0);
+    this.sign(g, 'Cinema_auditorium_sign', ['IMAX LASER · HALL 1', 'NOW PLAYING · THE GRAND HORIZON'], [-44.5, 5.3, 13.42], [4.8, 0.85], Math.PI);
 
     // Acoustic wall ribs & warm theater sconces along both interior side walls
     for (const [idx, az] of [17.0, 21.0, 25.0, 29.0, 32.5].entries()) {
@@ -1442,6 +1461,8 @@ export class MallScene {
       floorIndex: f,
       label: '시네마 매점 픽업 바 · 카라멜 팝콘 & 음료 수령 🍿',
     };
+    this.box(g, 'Cinema_pickup_bar_base', [3.4, 1.02, 0.72], [-36.8, 0.51, 6.95], m.vermilion, f, snackPickupInfo);
+    this.box(g, 'Cinema_pickup_bar_top', [3.52, 0.08, 0.84], [-36.8, 1.06, 6.95], m.terrazzo, null, snackPickupInfo);
     this.box(g, 'Cinema_popcorn_warmer', [0.95, 0.82, 0.62], [-37.6, 1.5, 6.95], m.glass, null, snackPickupInfo);
     this.box(g, 'Cinema_popcorn_gold', [0.72, 0.56, 0.42], [-37.6, 1.4, 6.95], m.warmLed, null, snackPickupInfo);
     this.box(g, 'Cinema_soda_fountain', [0.85, 0.78, 0.56], [-36.0, 1.48, 6.95], m.steel, null, snackPickupInfo);
@@ -1452,7 +1473,7 @@ export class MallScene {
       [-36.8, 3.2, 6.85],
       [4.2, 0.68],
       0,
-      { floorY: 1.05 }
+      { ceilingY: 5.4 }
     );
 
     // 3 Freestanding Concession Self-Order Kiosks at x = -43.2, -41.8, -40.4, z = 7.85
@@ -1610,12 +1631,9 @@ export class MallScene {
         this.rail(slide, p0, p1, this.m.champagne, 0.08);
       }
     }
-    this.box(slide, 'Mall_slide_finish_pad', [2.6, 0.25, 2.2], [-35.2, 0.125, 14.9], this.m.cyanLed, null, {
-      action: 'mallKineticShow',
-      floorIndex: 5,
-      label: '35m 스파이럴 슬라이드 도착 패드',
-    });
+    this.box(slide, 'Mall_slide_finish_pad', [2.6, 0.25, 2.2], [-35.2, 0.125, 14.9], this.m.cyanLed);
     this.root.add(slide);
+    this.atriumFeatures.push(slide);
   }
 
   buildKineticAurora() {
@@ -1643,6 +1661,8 @@ export class MallScene {
       this.kineticOrbs.push(orb);
     }
     this.root.add(group);
+    this.kineticFeature = group;
+    this.atriumFeatures.push(group);
   }
 
   buildAtriumLibrarySpine() {
@@ -1676,7 +1696,9 @@ export class MallScene {
     }
 
     this.sign(lib, 'Mall_library_emblem', ['STARFIELD ATRIUM LIBRARY · 14M', 'CULTURE BOOK LOUNGE (M1F - M2F)'], [-48.7, 10.8, 20.0], [4.6, 0.8], Math.PI / 2);
+    this.world.addObstacle(7, -50.0, -48.8, 13.7, 26.3);
     this.root.add(lib);
+    this.atriumFeatures.push(lib);
   }
 
   buildWaterfallTower() {
@@ -1700,18 +1722,22 @@ export class MallScene {
         `Mall_waterfall_flow_${i}`,
         [2.2, 13.0, 0.08],
         [-20.1 + i * 2.2, 6.7, 33.15],
-        m.water,
+        m.water.clone(),
         null,
         { action: 'mallWaterfall', label: '14m 워터폴 가든' }
       );
       sheet.userData.dynamic = true;
+      sheet.userData.ownMaterial = true;
       sheet.userData.baseY = 6.7;
       sheet.userData.phase = i * 1.4;
       this.waterfallSheets.push(sheet);
     }
 
     this.box(wf, 'Mall_waterfall_crest_led', [5.6, 0.14, 0.4], [-19.0, 13.6, 33.4], m.cyanLed);
+    this.world.addObstacle(7, -21.9, -16.1, 33.1, 34.3);
     this.root.add(wf);
+    this.waterfallFeature = wf;
+    this.atriumFeatures.push(wf);
   }
 
   buildExterior() {
@@ -1898,6 +1924,10 @@ export class MallScene {
     this.mallCars = [];
     this.ropeMeshes = [];
 
+    // Center structural divider & glazing between Car A (-26.4) and Car B (-29.6)
+    this.box(g, 'Mall_shaft_center_divider', [0.84, shaftH, 0.06], [-28.0, shaftMidY, bz + 0.03], m.crystalGlass);
+    this.box(g, 'Mall_shaft_center_mullion_S', [0.86, shaftH, 0.08], [-28.0, shaftMidY, bz + 1.12], m.charcoal);
+
     for (const [carIdx, bx] of carXs.entries()) {
       const unitTag = carIdx === 0 ? '' : '_2';
 
@@ -1916,6 +1946,23 @@ export class MallScene {
 
       const landingDoors = {};
       const landingDisplays = {};
+      const sharedDisp = safeCanvasTexture(256, 96, (ctx, w, h) => {
+        ctx.fillStyle = '#0e1720';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#f2c879';
+        ctx.font = 'bold 42px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(carIdx === 0 ? 'A · M1F' : 'B · M1F', w / 2, 60);
+      });
+      const sharedDispMat = sharedDisp
+        ? new THREE.MeshStandardMaterial({
+            map: sharedDisp.tex,
+            emissiveMap: sharedDisp.tex,
+            emissive: 0xffffff,
+            emissiveIntensity: 0.72,
+          })
+        : null;
+      const sharedDisplayObj = sharedDisp ? { ...sharedDisp, lastKey: '', carTag: carIdx === 0 ? 'A' : 'B' } : null;
 
       for (const f of MALL_VALID_FLOORS) {
         const fy = (f - 5) * PITCH;
@@ -1946,28 +1993,14 @@ export class MallScene {
         g.add(doorGroup);
         landingDoors[f] = { left: lDoor, right: rDoor };
 
-        // Live landing floor indicator above doorway
-        const disp = safeCanvasTexture(256, 96, (ctx, w, h) => {
-          ctx.fillStyle = '#0e1720';
-          ctx.fillRect(0, 0, w, h);
-          ctx.fillStyle = '#f2c879';
-          ctx.font = 'bold 42px sans-serif';
-          ctx.textAlign = 'center';
-          ctx.fillText(carIdx === 0 ? 'A · M1F' : 'B · M1F', w / 2, 60);
-        });
-        if (disp) {
-          const dMat = new THREE.MeshStandardMaterial({
-            map: disp.tex,
-            emissiveMap: disp.tex,
-            emissive: 0xffffff,
-            emissiveIntensity: 0.72,
-          });
-          const dMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.34), dMat);
+        // Shared live landing floor indicator above doorway (1 canvas/material per car)
+        if (sharedDispMat && sharedDisplayObj) {
+          const dMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.34), sharedDispMat);
           dMesh.name = `Mall_landing_display_${meta.mallCode}${unitTag}`;
           dMesh.position.set(bx, fy + 2.74, bz + 1.21);
           dMesh.userData.dynamic = true;
           g.add(dMesh);
-          landingDisplays[f] = { ...disp, lastKey: '', carTag: carIdx === 0 ? 'A' : 'B' };
+          landingDisplays[f] = sharedDisplayObj;
         }
 
         // Effortless Hall Call Plate on front-right jamb
@@ -2016,7 +2049,7 @@ export class MallScene {
       // Slim rear Counterweight + Twin Hoist Ropes
       const cw = new THREE.Group();
       cw.name = `Mall_counterweight${unitTag}`;
-      cw.position.set(bx, 0, bz - 0.94);
+      cw.position.set(bx, 0, bz - 0.99);
       cw.userData.dynamic = true;
       const cwBody = new THREE.Mesh(unitBox, m.charcoal);
       cwBody.scale.set(0.92, 2.0, 0.11);
@@ -2212,6 +2245,7 @@ export class MallScene {
         carDoors: { left: carDoorL, right: carDoorR },
         landingDoors,
         landingDisplays,
+        sharedLandingDisplay: sharedDisplayObj,
         copDisplay: copDisplayObj,
         weight: cw,
         ropes,
@@ -2231,14 +2265,18 @@ export class MallScene {
   makeCopButton(group, pos, size, userData, textLabel = '') {
     let mat;
     if (textLabel) {
-      const lbl = safeCanvasTexture(128, 96, (ctx, w, h) => {
-        ctx.fillStyle = '#24303a';
-        ctx.fillRect(0, 0, w, h);
-        ctx.fillStyle = '#f5e8c8';
-        ctx.font = 'bold 42px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(textLabel, w / 2, 62);
-      });
+      let lbl = this._copButtonTexCache.get(textLabel);
+      if (!lbl) {
+        lbl = safeCanvasTexture(128, 96, (ctx, w, h) => {
+          ctx.fillStyle = '#24303a';
+          ctx.fillRect(0, 0, w, h);
+          ctx.fillStyle = '#f5e8c8';
+          ctx.font = 'bold 42px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(textLabel, w / 2, 62);
+        });
+        if (lbl) this._copButtonTexCache.set(textLabel, lbl);
+      }
       mat = new THREE.MeshStandardMaterial({
         color: 0xd0d8de,
         map: lbl?.tex ?? null,
@@ -2376,10 +2414,6 @@ export class MallScene {
     }
   }
 
-  makeCopButtonLegacyCheck() {
-    return true;
-  }
-
   redrawIndicator(disp, mc, floorCode) {
     if (!disp?.ctx) return;
     const arrow = mc.direction > 0 ? '▲' : mc.direction < 0 ? '▼' : '●';
@@ -2397,34 +2431,161 @@ export class MallScene {
     tex.needsUpdate = true;
   }
 
-  updateVisibility(mode, focusFloor, isGame) {
-    const inExterior = mode === 'exterior';
-    const inMall = mode === 'mall';
-    const showAll = isGame || inExterior || inMall;
-    if (!showAll && mode === 'cabin') {
+  updateVisibility(mode, focusFloor, isGame, player = null) {
+    this._visibilityApplied = true;
+    const hideAll = () => {
       this.root.visible = false;
       this.elevatorGroup.visible = false;
       this.exterior.visible = false;
       this.crowdGroup.visible = false;
+      for (const fg of this.floors) fg.visible = false;
+      for (const feat of this.atriumFeatures) feat.visible = false;
+      for (const p of this.mallPeople) p.root.visible = false;
+    };
+
+    const inExterior = mode === 'exterior';
+    const inMall = mode === 'mall';
+
+    if (!isGame) {
+      if (!inExterior && !inMall) {
+        hideAll();
+        return;
+      }
+      this.root.visible = true;
+      this.elevatorGroup.visible = true;
+      this.exterior.visible = true;
+      this.crowdGroup.visible = inMall;
+      for (const fg of this.floors) fg.visible = true;
+      for (const feat of this.atriumFeatures) feat.visible = true;
+      for (const p of this.mallPeople) p.root.visible = inMall;
       return;
     }
+
+    // Legacy compatibility when caller omits player in game mode
+    if (player == null) {
+      this.root.visible = true;
+      this.elevatorGroup.visible = true;
+      this.exterior.visible = true;
+      this.crowdGroup.visible = true;
+      for (const fg of this.floors) {
+        const f = fg.userData.floorIndex;
+        fg.visible = f >= 5 || (focusFloor >= 5 ? f === 4 : Math.abs(f - focusFloor) <= 1);
+      }
+      for (const feat of this.atriumFeatures) feat.visible = true;
+      for (const p of this.mallPeople) p.root.visible = true;
+      return;
+    }
+
+    const px = player.x ?? 0;
+    const pz = player.z ?? 0;
+    const zone = player.zone ?? 'lobby';
+
+    // 1. Enclosed hotel interiors (cabin, room, stairs, guest floors 2F-9F, 1F hotel vestibule/west lounge, deep hotel basement)
+    if (
+      zone === 'cabin' ||
+      zone === 'room' ||
+      zone === 'stairs' ||
+      (focusFloor >= 6 && focusFloor <= 13 && px > -11.5) ||
+      (focusFloor === 5 && px > -11.5 && pz < 8.3) ||
+      (focusFloor < 5 && (px > -6.0 || pz < 10.0))
+    ) {
+      hideAll();
+      return;
+    }
+
+    // 2. 10F Rooftop Infinity Pool & Sky Deck: only exterior silhouette of the Mall is visible
+    if (focusFloor === 14 && px > -11.5) {
+      hideAll();
+      this.exterior.visible = true;
+      return;
+    }
+
+    // 3. 1F Hotel Lobby & Outdoor Plaza (px > -11.5, pz >= 8.3)
+    if (focusFloor === 5 && px > -11.5) {
+      if (px > -9.0) {
+        // 1F Hotel Lobby (z < 25.5) or Hotel Outdoor Entrance Plaza (z >= 25.5):
+        // only M1F and Waterfall Garden (+ exterior silhouette outdoors) visible
+        this.root.visible = true;
+        this.exterior.visible = pz >= 25.5;
+        this.elevatorGroup.visible = false;
+        this.crowdGroup.visible = false;
+        for (const fg of this.floors) fg.visible = fg.userData.floorIndex === 5;
+        for (const feat of this.atriumFeatures) feat.visible = feat === this.waterfallFeature;
+        for (const p of this.mallPeople) p.root.visible = false;
+        return;
+      }
+      // Approaching 1F hotel-mall glass vestibule or west plaza edge (x <= -9.0): pre-reveal mall connection
+      this.root.visible = true;
+      this.exterior.visible = true;
+      this.elevatorGroup.visible = true;
+      let anyCrowd = false;
+      for (const fg of this.floors) {
+        const f = fg.userData.floorIndex;
+        fg.visible = f >= 5 || f === 4;
+      }
+      for (const feat of this.atriumFeatures) feat.visible = true;
+      for (const p of this.mallPeople) {
+        p.root.visible = Math.abs(p.floor - 5) <= 2;
+        if (p.root.visible) anyCrowd = true;
+      }
+      this.crowdGroup.visible = anyCrowd;
+      return;
+    }
+
+    // 4. Underground Parking Portal Approach (-11.5 < x <= -6.0, z >= 10.0): only the matching basement level
+    if (focusFloor < 5 && px > -11.5) {
+      this.root.visible = true;
+      this.exterior.visible = false;
+      this.elevatorGroup.visible = false;
+      this.crowdGroup.visible = false;
+      for (const fg of this.floors) fg.visible = fg.userData.floorIndex === focusFloor;
+      for (const feat of this.atriumFeatures) feat.visible = false;
+      for (const p of this.mallPeople) p.root.visible = false;
+      return;
+    }
+
+    // 5. Inside Grand Mall (px <= -11.5)
     this.root.visible = true;
     this.elevatorGroup.visible = true;
-    this.exterior.visible = showAll;
-    this.crowdGroup.visible = isGame || inMall;
+    if (focusFloor < 5) {
+      this.exterior.visible = false;
+      for (const fg of this.floors) {
+        const f = fg.userData.floorIndex;
+        fg.visible = Math.abs(f - focusFloor) <= 1 || (focusFloor === 4 && f === 5);
+      }
+      for (const feat of this.atriumFeatures) feat.visible = false;
+      let anyCrowd = false;
+      for (const p of this.mallPeople) {
+        p.root.visible = Math.abs(p.floor - focusFloor) <= 1;
+        if (p.root.visible) anyCrowd = true;
+      }
+      this.crowdGroup.visible = anyCrowd;
+      return;
+    }
 
+    this.exterior.visible = true;
     for (const fg of this.floors) {
       const f = fg.userData.floorIndex;
-      if (isGame) {
-        fg.visible = f >= 5 || (focusFloor >= 5 ? f === 4 : Math.abs(f - focusFloor) <= 1);
-      } else if (showAll) {
-        fg.visible = true;
-      } else if (mode === 'controller' || mode === 'shaft') {
-        fg.visible = Math.abs(f - focusFloor) <= 3 || f >= 5;
-      } else {
-        fg.visible = Math.abs(f - focusFloor) <= 1 || f >= 5;
-      }
+      fg.visible = f >= 5 || (focusFloor === 5 && f === 4);
     }
+    for (const feat of this.atriumFeatures) feat.visible = true;
+    let anyCrowd = false;
+    for (const p of this.mallPeople) {
+      p.root.visible = Math.abs(p.floor - focusFloor) <= 2;
+      if (p.root.visible) anyCrowd = true;
+    }
+    this.crowdGroup.visible = anyCrowd;
+  }
+
+  reset() {
+    this.bowlingStrikeUntil = -1;
+    this.teppanFlareUntil = -1;
+    this.fountainShowUntil = -1;
+    this.kineticShowUntil = -1;
+    this.robotDogTrickUntil = -1;
+    this._entranceOpen = 0;
+    this._hotelLinkOpen = 0;
+    this.setCinemaGateState(false, null);
   }
 
   triggerFountainShow(time = 0) {
@@ -2437,6 +2598,21 @@ export class MallScene {
 
   triggerBowlingStrike(time = 0) {
     this.bowlingStrikeUntil = time + 3.2;
+    if (this.bowlingBall) {
+      this.bowlingBall.position.x = -38.0;
+    }
+    for (const pin of this.bowlingPins) {
+      pin.rotation.z = 0;
+      pin.position.set(...pin.userData.basePos);
+    }
+  }
+
+  flashCarLights(carId, time = 0) {
+    const car = this.parkedCars.find((c) => c.name === carId);
+    if (car) {
+      car.userData.flashStart = time;
+      car.userData.flashUntil = time + 2.6;
+    }
   }
 
   triggerTeppanyakiFlame(time = 0) {
@@ -2497,268 +2673,294 @@ export class MallScene {
     tex.needsUpdate = true;
   }
 
-  update(mc, time = 0, player = null, mcB = null) {
+  update(mc, time = 0, player = null, mcB = null, dt = 1 / 60) {
     if (!mc) return;
-    if (this.cinemaGateDoors) {
+    const culled = this._visibilityApplied;
+    if (culled && !this.root.visible && !this.exterior.visible && !this.elevatorGroup.visible && !this.crowdGroup.visible) {
+      return;
+    }
+    const lerpAlpha = Math.min(1, Math.max(0, dt) * 13);
+    const isFloorVisible = (f) => !culled || (this.root.visible && Boolean(this.floorByIndex.get(f)?.visible));
+
+    if (this.cinemaGateDoors && isFloorVisible(13)) {
       const targetShift = this.cinemaGateOpen ? 0.82 : 0;
       const curShift = Math.abs(this.cinemaGateDoors.right.position.x - -41.42);
-      const nextShift = time === 0 ? targetShift : curShift + (targetShift - curShift) * 0.2;
+      const nextShift = time === 0 ? targetShift : curShift + (targetShift - curShift) * lerpAlpha;
       this.cinemaGateDoors.left.position.x = -42.38 - nextShift;
       this.cinemaGateDoors.right.position.x = -41.42 + nextShift;
     }
-    const ctrlA = mc;
-    const ctrlB = mcB || {
-      floor: 9,
-      position: 9 * PITCH,
-      direction: 0,
-      door: 0,
-      alarm: false,
-      accessibleMode: false,
-      car: new Set(),
-      up: new Set(),
-      down: new Set(),
-      aligned: () => true,
-    };
 
-    for (const unit of this.mallCarUnits) {
-      const ctrl = unit.idx === 0 ? ctrlA : ctrlB;
-      const unitY = ctrl.position - 5 * PITCH; // floor 5 (M1F) -> y = 0, floor 13 (M5F) -> y = 28.0m
-      const unitCode = ctrl.floor < 5 ? FLOORS[ctrl.floor] : mallFloorMeta(ctrl.floor).mallCode;
-      const openShift = (ctrl.door ?? 0) * 0.52;
-      const activeFloor = ctrl.floor;
-      const isAligned = Boolean(ctrl.aligned?.());
+    if (!culled || this.elevatorGroup.visible) {
+      const ctrlA = mc;
+      const ctrlB = mcB || {
+        floor: 9,
+        position: 9 * PITCH,
+        direction: 0,
+        door: 0,
+        alarm: false,
+        accessibleMode: false,
+        car: new Set(),
+        up: new Set(),
+        down: new Set(),
+        aligned: () => true,
+      };
 
-      if (unit.car) unit.car.position.y = unitY;
-      if (unit.weight) unit.weight.position.y = 14.0 - unitY * 0.5;
+      for (const unit of this.mallCarUnits) {
+        const ctrl = unit.idx === 0 ? ctrlA : ctrlB;
+        const unitY = ctrl.position - 5 * PITCH; // floor 5 (M1F) -> y = 0, floor 13 (M5F) -> y = 28.0m
+        const unitCode = ctrl.floor < 5 ? FLOORS[ctrl.floor] : mallFloorMeta(ctrl.floor).mallCode;
+        const openShift = (ctrl.door ?? 0) * 0.52;
+        const activeFloor = ctrl.floor;
+        const isAligned = Boolean(ctrl.aligned?.());
 
-      const carRoofY = unitY + 2.55;
-      const ropeLen = Math.max(0.4, (this.shaftTopY ?? 35.2) - carRoofY);
-      for (const r of unit.ropes) {
-        r.mesh.scale.set(0.014, ropeLen, 0.014);
-        r.mesh.position.set(r.x, carRoofY + ropeLen / 2, r.z);
-      }
+        if (unit.car) unit.car.position.y = unitY;
+        if (unit.weight) unit.weight.position.y = 14.0 - unitY * 0.5;
 
-      if (unit.carDoors) {
-        unit.carDoors.left.position.x = -0.275 - openShift;
-        unit.carDoors.right.position.x = 0.275 + openShift;
-      }
-
-      for (const f of MALL_VALID_FLOORS) {
-        const ld = unit.landingDoors[f];
-        const fOpen = isAligned && activeFloor === f ? openShift : 0;
-        if (ld) {
-          ld.left.position.x = -0.285 - fOpen;
-          ld.right.position.x = 0.285 + fOpen;
+        const carRoofY = unitY + 2.55;
+        const ropeLen = Math.max(0.4, (this.shaftTopY ?? 35.2) - carRoofY);
+        for (const r of unit.ropes) {
+          r.mesh.scale.set(0.014, ropeLen, 0.014);
+          r.mesh.position.set(r.x, carRoofY + ropeLen / 2, r.z);
         }
-        if (unit.landingDisplays[f]) {
-          this.redrawIndicator(unit.landingDisplays[f], ctrl, unitCode);
+
+        if (unit.carDoors) {
+          unit.carDoors.left.position.x = -0.275 - openShift;
+          unit.carDoors.right.position.x = 0.275 + openShift;
+        }
+
+        for (const f of MALL_VALID_FLOORS) {
+          const ld = unit.landingDoors[f];
+          const fOpen = isAligned && activeFloor === f ? openShift : 0;
+          if (ld) {
+            ld.left.position.x = -0.285 - fOpen;
+            ld.right.position.x = 0.285 + fOpen;
+          }
+        }
+        if (unit.sharedLandingDisplay) {
+          this.redrawIndicator(unit.sharedLandingDisplay, ctrl, unitCode);
+        }
+
+        if (unit.copDisplay) {
+          this.redrawIndicator(unit.copDisplay, ctrl, unitCode);
         }
       }
 
-      if (unit.copDisplay) {
-        this.redrawIndicator(unit.copDisplay, ctrl, unitCode);
+      for (const btn of [...this.mallCarButtons, ...this.mallHallButtons]) {
+        const { action, floorIndex, direction, carIndex } = btn.userData;
+        const ctrl = carIndex === 1 ? ctrlB : ctrlA;
+        const lit =
+          action === 'mallCar'
+            ? ctrl.car.has(floorIndex)
+            : action === 'mallHall'
+              ? (direction === 1 ? ctrl.up : ctrl.down).has(floorIndex)
+              : action === 'mallAlarm'
+                ? ctrl.alarm
+                : false;
+        if (btn.userData.lastLit !== lit) {
+          btn.userData.lastLit = lit;
+          btn.material.color.setHex(lit ? (action === 'mallHall' ? 0x62d9cc : 0xe8b566) : 0xc8d2d9);
+          btn.material.emissive.setHex(lit ? (action === 'mallHall' ? 0x3ecfb9 : 0xffaa3b) : 0x000000);
+          btn.material.emissiveIntensity = lit ? 0.65 : 0;
+        }
+      }
+
+      for (const btn of this.mallAccessibleButtons) {
+        const ctrl = btn.userData.carIndex === 1 ? ctrlB : ctrlA;
+        const accActive = Boolean(ctrl.accessibleMode);
+        if (btn.userData.lastAcc !== accActive) {
+          btn.userData.lastAcc = accActive;
+          btn.material.color.setHex(accActive ? 0xd8ecff : 0xc8d2d9);
+          btn.material.emissive.setHex(accActive ? 0x1b6fe0 : 0x0c2e59);
+          btn.material.emissiveIntensity = accActive ? 0.85 : 0.35;
+        }
       }
     }
 
-    for (const btn of [...this.mallCarButtons, ...this.mallHallButtons]) {
-      const { action, floorIndex, direction, carIndex } = btn.userData;
-      const ctrl = carIndex === 1 ? ctrlB : ctrlA;
-      const lit =
-        action === 'mallCar'
-          ? ctrl.car.has(floorIndex)
-          : action === 'mallHall'
-            ? (direction === 1 ? ctrl.up : ctrl.down).has(floorIndex)
-            : action === 'mallAlarm'
-              ? ctrl.alarm
-              : false;
-      if (btn.userData.lastLit !== lit) {
-        btn.userData.lastLit = lit;
-        btn.material.color.setHex(lit ? (action === 'mallHall' ? 0x62d9cc : 0xe8b566) : 0xc8d2d9);
-        btn.material.emissive.setHex(lit ? (action === 'mallHall' ? 0x3ecfb9 : 0xffaa3b) : 0x000000);
-        btn.material.emissiveIntensity = lit ? 0.65 : 0;
+    if (!culled || (this.root.visible && (this.waterfallFeature?.visible ?? true))) {
+      for (const sheet of this.waterfallSheets) {
+        const pulse = Math.sin(time * 2.8 + sheet.userData.phase);
+        sheet.position.y = sheet.userData.baseY + pulse * 0.08;
+        sheet.material.opacity = 0.58 + pulse * 0.08;
       }
     }
 
-    for (const btn of this.mallAccessibleButtons) {
-      const ctrl = btn.userData.carIndex === 1 ? ctrlB : ctrlA;
-      const accActive = Boolean(ctrl.accessibleMode);
-      if (btn.userData.lastAcc !== accActive) {
-        btn.userData.lastAcc = accActive;
-        btn.material.color.setHex(accActive ? 0x2b8cff : 0x1e5aa8);
-        btn.material.emissive.setHex(accActive ? 0x1b6fe0 : 0x091d36);
-        btn.material.emissiveIntensity = accActive ? 0.85 : 0.35;
+    if (!culled || this.exterior.visible) {
+      for (const strip of this.dmxStrips) {
+        const hue = (((time * 0.045 + strip.userData.phase * 0.12) % 1) + 1) % 1;
+        strip.material.emissive.setHSL(hue, 0.72, 0.56);
       }
-    }
 
-    for (const sheet of this.waterfallSheets) {
-      const pulse = Math.sin(time * 2.8 + sheet.userData.phase);
-      sheet.position.y = sheet.userData.baseY + pulse * 0.08;
-      sheet.material.opacity = 0.58 + pulse * 0.08;
-    }
+      if (this.plazaSculpture) {
+        this.plazaSculpture.rotation.y = time * 0.32;
+        this.plazaSculpture.rotation.x = Math.sin(time * 0.5) * 0.18;
+      }
 
-    for (const strip of this.dmxStrips) {
-      const hue = (((time * 0.045 + strip.userData.phase * 0.12) % 1) + 1) % 1;
-      strip.material.emissive.setHSL(hue, 0.72, 0.56);
-    }
+      // Animate Plaza Interactive LED Step Tiles
+      for (const tile of this.ledStepTiles) {
+        const dist =
+          player && player.floor === 5 ? Math.hypot(player.x - tile.position.x, player.z - tile.position.z) : 99;
+        if (dist < 1.5) {
+          tile.material.emissive.setHex(0xffd269);
+          tile.material.emissiveIntensity = 1.25;
+        } else {
+          tile.material.emissive.setHSL(((time * 0.1 + tile.userData.phase * 0.2) % 1 + 1) % 1, 0.7, 0.5);
+          tile.material.emissiveIntensity = 0.42;
+        }
+      }
 
-    if (this.plazaSculpture) {
-      this.plazaSculpture.rotation.y = time * 0.32;
-      this.plazaSculpture.rotation.x = Math.sin(time * 0.5) * 0.18;
+      let doorTarget = 0;
+      if (player && player.floor === 5) {
+        const dist = Math.hypot(player.x - -32.0, player.z - 36.0);
+        if (dist < 4.8) doorTarget = 1;
+      } else if (!player) {
+        doorTarget = 0.85;
+      }
+      this._entranceOpen = (this._entranceOpen ?? 0) + (doorTarget - (this._entranceOpen ?? 0)) * lerpAlpha;
+      for (const p of this.entranceDoors) {
+        p.position.x = p.userData.closedX + p.userData.openOffset * this._entranceOpen;
+      }
     }
 
     // Animate Kinetic Whale & Drone Show
-    const kinBoost = time < (this.kineticShowUntil ?? -1) ? 2.4 : 1.0;
-    for (const orb of this.kineticOrbs) {
-      const ph = time * 1.4 * kinBoost + orb.userData.phase;
-      orb.position.y = orb.userData.baseY + Math.sin(ph) * (kinBoost > 1 ? 2.2 : 0.9);
-      orb.position.z = orb.userData.baseZ + Math.cos(ph * 0.7) * 0.65;
-      const hue = (((time * 0.08 * kinBoost + orb.userData.phase * 0.1) % 1) + 1) % 1;
-      orb.material.emissive.setHSL(hue, 0.85, 0.56);
-    }
-
-    // Animate Musical Fountain Jets
-    const fountainBoost = time < (this.fountainShowUntil ?? -1);
-    for (const jet of this.fountainJets) {
-      const h = fountainBoost
-        ? 2.2 + Math.abs(Math.sin(time * 5.2 + jet.userData.phase)) * 4.8
-        : 0.45 + Math.abs(Math.sin(time * 2.2 + jet.userData.phase)) * 0.6;
-      jet.scale.y = h;
-      jet.position.y = 0.25 + h / 2;
-      if (fountainBoost) {
-        jet.material.emissive.setHSL(((time * 0.35 + jet.userData.phase) % 1 + 1) % 1, 0.9, 0.6);
-      } else {
-        jet.material.emissive.setHex(0x39c9bb);
+    if (!culled || (this.root.visible && (this.kineticFeature?.visible ?? true))) {
+      const kinBoost = time < (this.kineticShowUntil ?? -1) ? 2.4 : 1.0;
+      for (const orb of this.kineticOrbs) {
+        const ph = time * 1.4 * kinBoost + orb.userData.phase;
+        orb.position.y = orb.userData.baseY + Math.sin(ph) * (kinBoost > 1 ? 2.2 : 0.9);
+        orb.position.z = orb.userData.baseZ + Math.cos(ph * 0.7) * 0.65;
+        const hue = (((time * 0.08 * kinBoost + orb.userData.phase * 0.1) % 1) + 1) % 1;
+        orb.material.emissive.setHSL(hue, 0.85, 0.56);
       }
     }
 
-    // Animate Plaza Interactive LED Step Tiles
-    for (const tile of this.ledStepTiles) {
-      const dist =
-        player && player.floor === 5 ? Math.hypot(player.x - tile.position.x, player.z - tile.position.z) : 99;
-      if (dist < 1.5) {
-        tile.material.emissive.setHex(0xffd269);
-        tile.material.emissiveIntensity = 1.25;
-      } else {
-        tile.material.emissive.setHSL(((time * 0.1 + tile.userData.phase * 0.2) % 1 + 1) % 1, 0.7, 0.5);
-        tile.material.emissiveIntensity = 0.42;
+    // Animate M1F Musical Fountain Jets & Hotel Link Doors
+    if (isFloorVisible(5)) {
+      const fountainBoost = time < (this.fountainShowUntil ?? -1);
+      for (const jet of this.fountainJets) {
+        const h = fountainBoost
+          ? 2.2 + Math.abs(Math.sin(time * 5.2 + jet.userData.phase)) * 4.8
+          : 0.45 + Math.abs(Math.sin(time * 2.2 + jet.userData.phase)) * 0.6;
+        jet.scale.y = h;
+        jet.position.y = 0.25 + h / 2;
+        if (fountainBoost) {
+          jet.material.emissive.setHSL(((time * 0.35 + jet.userData.phase) % 1 + 1) % 1, 0.9, 0.6);
+        } else {
+          jet.material.emissive.setHex(0x39c9bb);
+        }
+      }
+
+      let linkTarget = 0;
+      if (player && player.floor === 5) {
+        const dist = Math.hypot(player.x - -13.5, player.z - 16.0);
+        if (dist < 5.2) linkTarget = 1;
+      } else if (!player) {
+        linkTarget = 0.85;
+      }
+      this._hotelLinkOpen = (this._hotelLinkOpen ?? 0) + (linkTarget - (this._hotelLinkOpen ?? 0)) * lerpAlpha;
+      for (const d of this.hotelLinkDoors) {
+        d.position.z = d.userData.closedZ + d.userData.openOffset * this._hotelLinkOpen;
       }
     }
 
     // Animate M2F DJ Platters & Equalizer
-    for (const p of this.djPlatters) p.rotation.y = time * 3.2;
-    for (const eq of this.djEqBars) {
-      const h = 0.18 + Math.abs(Math.sin(time * 7.5 + eq.userData.phase)) * 0.68;
-      eq.scale.y = h;
-      eq.position.y = 1.08 + h / 2;
-    }
-
-    // Animate M3F Neon Mini Bowling Strike & Reset
-    if (this.bowlingBall) {
-      const strikeAge = time - ((this.bowlingStrikeUntil ?? -1) - 3.2);
-      if (time < (this.bowlingStrikeUntil ?? -1) && strikeAge >= 0) {
-        const p = Math.min(1, strikeAge / 1.1);
-        this.bowlingBall.position.x = -38.0 - p * 8.0;
-        for (const [idx, pin] of this.bowlingPins.entries()) {
-          if (p > 0.85) {
-            pin.rotation.z = (idx % 2 ? 1 : -1) * 1.25;
-            pin.position.y = 0.22;
-          }
-        }
-      } else {
-        this.bowlingBall.position.x = -38.0;
-        for (const pin of this.bowlingPins) {
-          pin.rotation.z = 0;
-          pin.position.set(...pin.userData.basePos);
-        }
+    if (isFloorVisible(7)) {
+      for (const p of this.djPlatters) p.rotation.y = time * 3.2;
+      for (const eq of this.djEqBars) {
+        const h = 0.18 + Math.abs(Math.sin(time * 7.5 + eq.userData.phase)) * 0.68;
+        eq.scale.y = h;
+        eq.position.y = 1.08 + h / 2;
       }
     }
 
-    // Animate M3F Rhythm Floor, teamLab Pillars, & Robot Dog
-    for (const tile of this.rhythmTiles) {
-      const dist = player && player.floor === 9 ? Math.hypot(player.x - tile.position.x, player.z - tile.position.z) : 99;
-      tile.material.emissive.setHSL(((time * 0.18 + tile.userData.phase * 0.15) % 1 + 1) % 1, 0.85, dist < 1.2 ? 0.65 : 0.45);
-      tile.material.emissiveIntensity = dist < 1.2 ? 1.4 : 0.52;
-    }
-    for (const pil of this.teamLabPillars) {
-      pil.material.emissive.setHSL(((time * 0.12 + pil.userData.phase * 0.18) % 1 + 1) % 1, 0.85, 0.55);
-    }
-    if (this.robotDog) {
-      const dx = Math.sin(time * 0.45) * 6.0;
-      this.robotDog.position.set(
-        -30.5 + dx,
-        time < (this.robotDogTrickUntil ?? -1) ? Math.abs(Math.sin(time * 10)) * 0.35 : 0,
-        12.0
-      );
-      this.robotDog.rotation.y = Math.cos(time * 0.45) >= 0 ? Math.PI / 2 : -Math.PI / 2;
+    // Animate M3F Neon Mini Bowling, Rhythm Floor, teamLab Pillars, & Robot Dog
+    if (isFloorVisible(9)) {
+      if (this.bowlingBall) {
+        const strikeAge = time - ((this.bowlingStrikeUntil ?? -1) - 3.2);
+        if (time < (this.bowlingStrikeUntil ?? -1) && strikeAge >= 0) {
+          const p = Math.min(1, strikeAge / 1.1);
+          this.bowlingBall.position.x = -38.0 - p * 8.0;
+          for (const [idx, pin] of this.bowlingPins.entries()) {
+            if (p > 0.85) {
+              pin.rotation.z = (idx % 2 ? 1 : -1) * 1.25;
+              pin.position.y = 0.22;
+            }
+          }
+        } else {
+          this.bowlingBall.position.x = -38.0;
+          for (const pin of this.bowlingPins) {
+            pin.rotation.z = 0;
+            pin.position.set(...pin.userData.basePos);
+          }
+        }
+      }
+
+      for (const tile of this.rhythmTiles) {
+        const dist = player && player.floor === 9 ? Math.hypot(player.x - tile.position.x, player.z - tile.position.z) : 99;
+        tile.material.emissive.setHSL(((time * 0.18 + tile.userData.phase * 0.15) % 1 + 1) % 1, 0.85, dist < 1.2 ? 0.65 : 0.45);
+        tile.material.emissiveIntensity = dist < 1.2 ? 1.4 : 0.52;
+      }
+      for (const pil of this.teamLabPillars) {
+        pil.material.emissive.setHSL(((time * 0.12 + pil.userData.phase * 0.18) % 1 + 1) % 1, 0.85, 0.55);
+      }
+      if (this.robotDog) {
+        const dx = Math.sin(time * 0.45) * 6.0;
+        this.robotDog.position.set(
+          -30.5 + dx,
+          time < (this.robotDogTrickUntil ?? -1) ? Math.abs(Math.sin(time * 10)) * 0.35 : 0,
+          12.0
+        );
+        this.robotDog.rotation.y = Math.cos(time * 0.45) >= 0 ? Math.PI / 2 : -Math.PI / 2;
+      }
     }
 
     // Animate M4F Conveyor Belt Sushi Plates & Teppanyaki Flames
-    for (const plate of this.sushiPlates) {
-      const a = time * 0.45 + (plate.userData.idx * Math.PI * 2) / this.sushiPlates.length;
-      plate.position.set(plate.userData.cx + Math.cos(a) * 1.9, 0.94, plate.userData.cz + Math.sin(a) * 0.48);
-    }
-    const flare = time < (this.teppanFlareUntil ?? -1);
-    for (const fl of this.teppanFlames) {
-      const s = flare ? 0.8 + Math.abs(Math.sin(time * 14 + fl.userData.phase)) * 0.95 : 0.25 + Math.sin(time * 6 + fl.userData.phase) * 0.08;
-      fl.scale.set(0.24, s, 0.24);
-      fl.position.y = 0.96 + s * 0.5;
+    if (isFloorVisible(11)) {
+      for (const plate of this.sushiPlates) {
+        const a = time * 0.45 + (plate.userData.idx * Math.PI * 2) / this.sushiPlates.length;
+        plate.position.set(plate.userData.cx + Math.cos(a) * 1.9, 0.94, plate.userData.cz + Math.sin(a) * 0.48);
+      }
+      const flare = time < (this.teppanFlareUntil ?? -1);
+      for (const fl of this.teppanFlames) {
+        const s = flare ? 0.8 + Math.abs(Math.sin(time * 14 + fl.userData.phase)) * 0.95 : 0.25 + Math.sin(time * 6 + fl.userData.phase) * 0.08;
+        fl.scale.set(0.24, s, 0.24);
+        fl.position.y = 0.96 + s * 0.5;
+      }
     }
 
     // Animate M5F Glamping Campfire
-    if (this.campfireFlame) {
+    if (this.campfireFlame && isFloorVisible(13)) {
       const cs = 0.58 + Math.sin(time * 9.5) * 0.18;
       this.campfireFlame.scale.set(0.38, cs, 0.38);
       this.campfireFlame.position.y = 0.52 + cs * 0.5;
     }
 
-    // Animate 32 Mall Visitors walking smoothly along patrol segments & swinging limbs
-    for (const person of this.mallPeople) {
-      if (person.seat) continue;
-      const dist = Math.hypot(person.bx - person.ax, person.bz - person.az);
-      if (dist < 0.05) {
-        person.arms[0].rotation.x = Math.sin(time * 1.4 + person.phase) * 0.08;
-        person.arms[1].rotation.x = -Math.sin(time * 1.4 + person.phase) * 0.08;
-        continue;
+    // Animate Mall Visitors walking smoothly along patrol segments & swinging limbs
+    if (!culled || this.crowdGroup.visible) {
+      for (const person of this.mallPeople) {
+        if (person.seat) continue;
+        if (culled && !person.root.visible) continue;
+        const dist = Math.hypot(person.bx - person.ax, person.bz - person.az);
+        if (dist < 0.05) {
+          person.arms[0].rotation.x = Math.sin(time * 1.4 + person.phase) * 0.08;
+          person.arms[1].rotation.x = -Math.sin(time * 1.4 + person.phase) * 0.08;
+          continue;
+        }
+        const cycle = (time * person.speed) / dist + person.phase * 0.35;
+        const u = ((cycle % 2) + 2) % 2;
+        const pingpong = u < 1 ? u : 2 - u; // 0 -> 1 -> 0 smoothly
+        const dir = u < 1 ? 1 : -1;
+        person.root.position.x = person.ax + (person.bx - person.ax) * pingpong;
+        person.root.position.z = person.az + (person.bz - person.az) * pingpong;
+        person.root.rotation.y = Math.atan2(
+          (person.bx - person.ax) * dir,
+          (person.bz - person.az) * dir
+        );
+        const stride = Math.sin(time * 5.2 * person.speed + person.phase);
+        person.legs[0].rotation.x = stride * 0.45;
+        person.legs[1].rotation.x = -stride * 0.45;
+        person.arms[0].rotation.x = -stride * 0.32;
+        person.arms[1].rotation.x = stride * 0.25;
       }
-      const cycle = (time * person.speed) / dist + person.phase * 0.35;
-      const u = ((cycle % 2) + 2) % 2;
-      const pingpong = u < 1 ? u : 2 - u; // 0 -> 1 -> 0 smoothly
-      const dir = u < 1 ? 1 : -1;
-      person.root.position.x = person.ax + (person.bx - person.ax) * pingpong;
-      person.root.position.z = person.az + (person.bz - person.az) * pingpong;
-      person.root.rotation.y = Math.atan2(
-        (person.bx - person.ax) * dir,
-        (person.bz - person.az) * dir
-      );
-      const stride = Math.sin(time * 5.2 * person.speed + person.phase);
-      person.legs[0].rotation.x = stride * 0.45;
-      person.legs[1].rotation.x = -stride * 0.45;
-      person.arms[0].rotation.x = -stride * 0.32;
-      person.arms[1].rotation.x = stride * 0.25;
-    }
-
-    let doorTarget = 0;
-    if (player && player.floor === 5) {
-      const dist = Math.hypot(player.x - -32.0, player.z - 36.0);
-      if (dist < 4.8) doorTarget = 1;
-    } else if (!player) {
-      doorTarget = 0.85;
-    }
-    this._entranceOpen = (this._entranceOpen ?? 0) + (doorTarget - (this._entranceOpen ?? 0)) * 0.18;
-    for (const p of this.entranceDoors) {
-      p.position.x = p.userData.closedX + p.userData.openOffset * this._entranceOpen;
-    }
-
-    let linkTarget = 0;
-    if (player && player.floor === 5) {
-      const dist = Math.hypot(player.x - -13.5, player.z - 16.0);
-      if (dist < 5.2) linkTarget = 1;
-    } else if (!player) {
-      linkTarget = 0.85;
-    }
-    this._hotelLinkOpen = (this._hotelLinkOpen ?? 0) + (linkTarget - (this._hotelLinkOpen ?? 0)) * 0.2;
-    for (const d of this.hotelLinkDoors) {
-      d.position.z = d.userData.closedZ + d.userData.openOffset * this._hotelLinkOpen;
     }
   }
 }

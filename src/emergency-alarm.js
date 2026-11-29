@@ -6,15 +6,26 @@ export class EmergencyAlarm {
     this.gainNode = null;
     this.depthNode = null;
     this.proximityGain = 1;
+    this.masterGain = 1;
+  }
+
+  applyGain() {
+    if (this.gainNode && this.depthNode) {
+      const g = this.proximityGain * this.masterGain;
+      this.gainNode.gain.value = 0.09 * g;
+      this.depthNode.gain.value = 0.08 * g;
+    }
+  }
+
+  setMasterGain(gain) {
+    this.masterGain = Number.isFinite(gain) ? Math.max(0, Math.min(1, gain)) : 1;
+    this.applyGain();
   }
 
   setProximityGain(gain) {
     const g = Number.isFinite(gain) ? Math.max(0, Math.min(1, gain)) : 1;
     this.proximityGain = g;
-    if (this.gainNode && this.depthNode) {
-      this.gainNode.gain.value = 0.09 * g;
-      this.depthNode.gain.value = 0.08 * g;
-    }
+    this.applyGain();
   }
 
   setEnabled(enabled) {
@@ -34,19 +45,20 @@ export class EmergencyAlarm {
       osc.frequency.value = 880;
       pulse.type = 'sine';
       pulse.frequency.value = 2;
-      depth.gain.value = 0.08 * this.proximityGain;
-      gain.gain.value = 0.09 * this.proximityGain;
+      const g = this.proximityGain * this.masterGain;
+      depth.gain.value = 0.08 * g;
+      gain.gain.value = 0.09 * g;
 
       pulse.connect(depth);
       depth.connect(gain.gain);
       osc.connect(gain);
       gain.connect(c.destination);
 
-      osc.start(t);
-      pulse.start(t);
       this.gainNode = gain;
       this.depthNode = depth;
       this.nodes = [osc, pulse, depth, gain];
+      osc.start(t);
+      pulse.start(t);
     } catch {
       this.stop();
     }

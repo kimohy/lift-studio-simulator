@@ -33,7 +33,7 @@ export class NPCView {
     });
     rig.root.position.set(npc.x, npc.y, npc.z);
     this.root.add(rig.root);
-    return { npc, ...rig };
+    return { npcId: npc.id, npc, ...rig };
   }
 
   update(time, visibleFloor, viewMode) {
@@ -43,8 +43,16 @@ export class NPCView {
     }
     this.root.visible = true;
 
-    for (const rig of this.rigs) {
-      const { npc, root, head, arms, elbows, legs } = rig;
+    for (let i = 0; i < this.rigs.length; i++) {
+      const rig = this.rigs[i];
+      const byIndex = this.npcSystem.npcs[i];
+      const npc = byIndex && byIndex.id === rig.npcId ? byIndex : this.npcSystem.getNPC?.(rig.npcId);
+      if (!npc) {
+        rig.root.visible = false;
+        continue;
+      }
+      rig.npc = npc;
+      const { root, head, arms, elbows, legs } = rig;
 
       // Determine visibility based on camera view and floor
       let visible = false;
@@ -52,6 +60,8 @@ export class NPCView {
         visible = viewMode !== 'controller';
       } else if (viewMode === 'shaft') {
         visible = npc.z <= 4.0;
+      } else if (viewMode === 'lobby') {
+        visible = npc.floor === visibleFloor && npc.z <= 4.0;
       } else if (viewMode === 'exterior') {
         visible = npc.floor === 5 && npc.z >= 16;
       } else {

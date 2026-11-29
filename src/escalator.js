@@ -63,8 +63,9 @@ export class Escalators {
     return best;
   }
 
-  contains(x, z) {
-    return inRange(x, -40.0, -22.0) && inRange(z, 17.2, 24.6);
+  contains(x, z, floor = null) {
+    const minX = floor === 13 ? -39.38 : -40.0;
+    return inRange(x, minX, -22.0) && inRange(z, 17.2, 24.6);
   }
 
   lane(z, f = 0) {
@@ -81,6 +82,7 @@ export class Escalators {
     const ys = [];
     for (let i = 0; i < ESCALATOR_STOPS.length; i++) {
       const f = ESCALATOR_STOPS[i];
+      if (f === 13 && x < -39.38 - 1e-7) continue;
       const l = escalatorLayout(f);
       if (x >= -25 - 1e-6 || x <= -37 + 1e-6 || z >= 22.25) ys.push(l.baseY);
       if (i < ESCALATOR_STOPS.length - 1 && inRange(x, -37, -25) && this.lane(z, f)) {

@@ -1,4 +1,28 @@
 import { PITCH } from './controller.js';
+import { MALL_LIFT_2_X, MALL_LIFT_X, MALL_LIFT_Z } from './hotel-world.js';
+
+function computeShaftAudioGain(player, ctrl, shaftX, shaftZ, maxVerticalRange) {
+  if (!ctrl) return 0;
+  const dx = player.x - shaftX;
+  const dz = Math.max(0, player.z - shaftZ);
+  const dist2D = Math.hypot(dx, dz);
+  const fullRange = 2.6;
+  const maxRange = 7.5;
+  if (dist2D >= maxRange || Math.abs(dx) > 4.2) {
+    return 0;
+  }
+  const horizontalGain =
+    dist2D <= fullRange ? 1 : Math.max(0, 1 - (dist2D - fullRange) / (maxRange - fullRange));
+  const playerY = typeof player.groundY === 'function' ? player.groundY(ctrl) : (player.floor - 5) * PITCH;
+  const cabinY = (ctrl.position ?? 5 * PITCH) - 5 * PITCH;
+  const dy = Math.abs(playerY - cabinY);
+  if (dy >= maxVerticalRange) {
+    return 0;
+  }
+  const verticalGain = dy <= 0.35 ? 1 : Math.max(0, 1 - (dy - 0.35) / (maxVerticalRange - 0.35));
+  const combined = horizontalGain * verticalGain;
+  return Math.round(combined * combined * 1000) / 1000;
+}
 
 /**
  * Computes the spatial audio gain (0.0 to 1.0) for elevator-related sounds
@@ -6,7 +30,17 @@ import { PITCH } from './controller.js';
  * current mode, zone, horizontal distance to the shaft entrance, and vertical
  * distance to the elevator cabin.
  */
-export function computeElevatorAudioGain({ gameActive = false, player = null, view = 'lobby', stairs = null } = {}, controller) {
+export function computeElevatorAudioGain(
+  {
+    gameActive = false,
+    player = null,
+    view = 'lobby',
+    stairs = null,
+    mallController = null,
+    mallControllerB = null,
+  } = {},
+  controller
+) {
   if (!controller) return 1;
 
   // Observer mode: audible when inspecting the elevator, silent in far exterior view
@@ -15,8 +49,13 @@ export function computeElevatorAudioGain({ gameActive = false, player = null, vi
     return 1;
   }
 
-  // Inside the elevator cabin or standing in the doorway threshold: 100% audible
-  if (player.zone === 'cabin' || player.inDoorway?.()) {
+  // Inside any elevator cabin or standing in a doorway threshold: 100% audible
+  if (
+    player.zone === 'cabin' ||
+    player.inDoorway?.() ||
+    player.zone === 'mallCabin' ||
+    player.inMallDoorway?.()
+  ) {
     return 1;
   }
 
@@ -31,36 +70,19 @@ export function computeElevatorAudioGain({ gameActive = false, player = null, vi
     if (door && door.open < 0.2) return 0;
   }
 
-  // Horizontal distance from player (x, z) to elevator landing doorway (0, 1.4)
-  const dx = player.x;
-  const dz = Math.max(0, player.z - 1.4);
-  const dist2D = Math.hypot(dx, dz);
-
-  // Beyond the connecting corridor (z > 8.8 or dist2D >= 7.5m), elevator sound does not reach
-  const fullRange = 2.6;
-  const maxRange = 7.5;
-  if (dist2D >= maxRange || Math.abs(dx) > 4.2) {
-    return 0;
-  }
-
-  const horizontalGain =
-    dist2D <= fullRange ? 1 : Math.max(0, 1 - (dist2D - fullRange) / (maxRange - fullRange));
-
-  // Vertical distance between the player's floor level and the elevator cabin
-  const playerY = typeof player.groundY === 'function' ? player.groundY(controller) : (player.floor - 5) * PITCH;
-  const cabinY = (controller.position ?? 5 * PITCH) - 5 * PITCH;
-  const dy = Math.abs(playerY - cabinY);
-
-  // Full vertical gain when cabin is on the same floor, attenuated within ~2 floors, silent beyond 2 floors
   const maxVerticalRange = PITCH * 2;
-  if (dy >= maxVerticalRange) {
-    return 0;
-  }
-  const verticalGain = dy <= 0.35 ? 1 : Math.max(0, 1 - (dy - 0.35) / (maxVerticalRange - 0.35));
+  let best = computeShaftAudioGain(player, controller, 0, 1.4, maxVerticalRange);
 
-  // Smooth quadratic falloff feels natural for indoor acoustics
-  const combined = horizontalGain * verticalGain;
-  return Math.round(combined * combined * 1000) / 1000;
+  if (player.zone !== 'stairs') {
+    if (mallController) {
+      best = Math.max(best, computeShaftAudioGain(player, mallController, MALL_LIFT_X, MALL_LIFT_Z + 1.2, maxVerticalRange));
+    }
+    if (mallControllerB) {
+      best = Math.max(best, computeShaftAudioGain(player, mallControllerB, MALL_LIFT_2_X, MALL_LIFT_Z + 1.2, maxVerticalRange));
+    }
+  }
+
+  return best;
 }
 
 /**
@@ -80,6 +102,9 @@ export class HotelSoundEffects {
     const vol = Number(this.getVolume?.() ?? 0.65);
     if (!ctx || vol <= 0.001) return false;
     try {
+      if (ctx.state === 'suspended') {
+        ctx.resume?.().catch?.(() => {});
+      }
       const t = (ctx.currentTime ?? 0) + delay;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -96,6 +121,12 @@ export class HotelSoundEffects {
       gain.gain.exponentialRampToValueAtTime?.(0.0001, t + duration);
       osc.connect(gain);
       gain.connect(ctx.destination);
+      osc.onended = () => {
+        try {
+          osc.disconnect?.();
+          gain.disconnect?.();
+        } catch {}
+      };
       osc.start(t);
       osc.stop(t + duration + 0.01);
       return true;
@@ -108,7 +139,12 @@ export class HotelSoundEffects {
     return this.tone(1046.5, 0.055, { type: 'sine', gainScale: 0.06, endFreq: 1318.5 });
   }
 
-  playKeycard() {
+  playKeycard(granted = true) {
+    if (granted === false) {
+      const a = this.tone(260, 0.08, { type: 'sawtooth', gainScale: 0.06 });
+      const b = this.tone(190, 0.13, { type: 'sawtooth', delay: 0.095, gainScale: 0.065 });
+      return a || b;
+    }
     const a = this.tone(987.77, 0.075, { type: 'triangle', gainScale: 0.075 });
     const b = this.tone(1479.98, 0.12, { type: 'triangle', delay: 0.085, gainScale: 0.085 });
     return a || b;

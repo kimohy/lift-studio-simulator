@@ -250,6 +250,7 @@ export class RooftopPoolView {
     const swimData = { action: 'poolSwim', floorIndex: POOL_FLOOR, dynamic: true };
     this.waterMesh = box(g, 'Infinity_pool_water', [11.86, 0.18, 8.46], [0, 0.14, 18.85], m.water);
     this.waterMesh.userData.dynamic = true;
+    this.waterBaseScale = this.waterMesh.scale.clone();
     makePickable(this.waterMesh, swimData);
 
     // Roman Pool Steps & Chrome Ladders at z = 14.7
@@ -315,14 +316,14 @@ export class RooftopPoolView {
     // 4. Heated Whirlpool Jacuzzi Spa on the East Deck (x = 8.5, z = 17.5)
     const jacuzziData = { action: 'poolJacuzzi', floorIndex: POOL_FLOOR, dynamic: true };
     makePickable(cylinder(g, 'Jacuzzi_outer_tub', 1.72, 1.65, 0.52, [8.5, 0.26, 17.5], m.marble, 28), jacuzziData);
-    makePickable(cylinder(g, 'Jacuzzi_inner_rim', 1.48, 1.42, 0.54, [8.5, 0.27, 17.5], m.tile, 28), jacuzziData);
+    makePickable(cylinder(g, 'Jacuzzi_inner_rim', 1.48, 1.42, 0.36, [8.5, 0.18, 17.5], m.tile, 28), jacuzziData);
     this.jacuzziWater = cylinder(
       g,
       'Jacuzzi_warm_water',
+      1.44,
       1.42,
-      1.4,
-      0.46,
-      [8.5, 0.28, 17.5],
+      0.14,
+      [8.5, 0.44, 17.5],
       m.jacuzziWater,
       28
     );
@@ -442,10 +443,10 @@ export class RooftopPoolView {
     const scopeBase = cylinder(telescopeGroup, 'Telescope_base', 0.22, 0.26, 0.08, [0, 0.04, 0], m.black);
     const scopePillar = cylinder(telescopeGroup, 'Telescope_pillar', 0.05, 0.065, 1.15, [0, 0.62, 0], m.chrome);
     const scopeSwivel = box(telescopeGroup, 'Telescope_swivel', [0.12, 0.1, 0.12], [0, 1.22, 0], m.gold);
-    const scopeBarrel = cylinder(telescopeGroup, 'Telescope_barrel', 0.065, 0.09, 0.42, [0, 1.25, -0.06], m.chrome);
-    scopeBarrel.rotation.x = Math.PI / 2 - 0.18;
-    const scopeEye = cylinder(telescopeGroup, 'Telescope_eyepiece', 0.032, 0.038, 0.12, [0, 1.21, 0.14], m.black);
-    scopeEye.rotation.x = Math.PI / 2 - 0.18;
+    const scopeBarrel = cylinder(telescopeGroup, 'Telescope_barrel', 0.065, 0.09, 0.42, [0, 1.25, 0.06], m.chrome);
+    scopeBarrel.rotation.x = Math.PI / 2 + 0.18;
+    const scopeEye = cylinder(telescopeGroup, 'Telescope_eyepiece', 0.032, 0.038, 0.12, [0, 1.21, -0.14], m.black);
+    scopeEye.rotation.x = Math.PI / 2 + 0.18;
     g.add(telescopeGroup);
 
     makePickable(scopeBase, telescopeData);
@@ -986,7 +987,8 @@ export class RooftopPoolView {
     // 4. Swimmer Hyerin (Whirlpool Jacuzzi Spa)
     const hyerinRoot = new THREE.Group();
     hyerinRoot.name = 'Swimmer_hyerin';
-    hyerinRoot.position.set(8.5, 0.32, 17.5);
+    hyerinRoot.position.set(9.15, 0.32, 17.05);
+    hyerinRoot.rotation.y = Math.PI * 0.75;
     hyerinRoot.userData.dynamic = true;
     parent.add(hyerinRoot);
 
@@ -1102,6 +1104,13 @@ export class RooftopPoolView {
     };
   }
 
+  resetTimers() {
+    this.lastTime = 0;
+    for (const swimmer of this.swimmers ?? []) {
+      swimmer.waveUntil = 0;
+    }
+  }
+
   updateVisibility(floor, game, exterior = false) {
     this.root.visible = exterior || (game && Math.abs(floor - POOL_FLOOR) <= 1);
   }
@@ -1121,10 +1130,10 @@ export class RooftopPoolView {
       this.waterTex.offset.y = Math.sin(time * 0.8) * 0.04;
     }
     this.waterMesh.position.y = 0.14 + Math.sin(time * 2.0) * 0.008;
-    this.waterMesh.scale.x = 1.0 + Math.sin(time * 1.6) * 0.005;
-    this.waterMesh.scale.z = 1.0 + Math.cos(time * 1.4) * 0.004;
+    this.waterMesh.scale.x = this.waterBaseScale.x * (1.0 + Math.sin(time * 1.6) * 0.005);
+    this.waterMesh.scale.z = this.waterBaseScale.z * (1.0 + Math.cos(time * 1.4) * 0.004);
     if (this.jacuzziWater) {
-      this.jacuzziWater.position.y = 0.28 + Math.sin(time * 3.2) * 0.01;
+      this.jacuzziWater.position.y = 0.44 + Math.sin(time * 3.2) * 0.01;
     }
 
     // Arching fountain jets

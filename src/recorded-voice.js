@@ -62,6 +62,15 @@ export class RecordedVoice {
     const finish = (failed) => {
       if (settled || token !== this.token) return;
       settled = true;
+      audio.onended = null;
+      audio.onerror = null;
+      if (failed) {
+        try {
+          audio.pause?.();
+          audio.removeAttribute?.('src');
+          audio.load?.();
+        } catch {}
+      }
       this.current = null;
       if (failed) utterance.onerror?.({ error: 'audio-playback' });
       else utterance.onend?.();

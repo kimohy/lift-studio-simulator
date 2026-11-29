@@ -166,7 +166,6 @@ export class LiftScene {
     this.cabinLight.position.set(0, 2, 0);
     this.scene.add(this.cabinLight);
 
-    this.setupPostProcessing();
     this.buildViewmodel();
     this.setupWeatherParticles();
 
@@ -183,6 +182,12 @@ export class LiftScene {
     this.resizeObserver.observe(canvas.parentElement);
     this.resize();
 
+    this.bindPointerClick(canvas);
+
+    this.setView('lobby');
+  }
+
+  bindPointerClick(canvas) {
     let down = null;
     canvas.addEventListener('pointerdown', (e) => {
       if (e.button === 0) {
@@ -191,7 +196,7 @@ export class LiftScene {
     });
     canvas.addEventListener('pointerup', (e) => {
       if (!down || e.pointerId !== down.id) return;
-      const maxMove = down.touch ? 18 : 6;
+      const maxMove = down.touch ? 18 : 8;
       const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
       down = null;
       if (e.button !== 0 || moved > maxMove || !this.ready) {
@@ -210,8 +215,15 @@ export class LiftScene {
         this.onAction(hit.userData.action, hit.userData.floorIndex, hit.userData.direction, hit.userData);
       }
     });
-
-    this.setView('lobby');
+    const clearDown = (e) => {
+      if (down && (e?.pointerId === undefined || e.pointerId === down.id)) {
+        down = null;
+      }
+    };
+    window.addEventListener('pointerup', clearDown);
+    window.addEventListener('pointercancel', clearDown);
+    window.addEventListener('blur', clearDown);
+    canvas.addEventListener('lostpointercapture', clearDown);
   }
 
   setupPostProcessing() {
@@ -419,9 +431,9 @@ export class LiftScene {
     const positions = new Float32Array(count * 3);
     const seeds = new Float32Array(count);
     for (let i = 0; i < count; i++) {
-      positions[i * 3] = (Math.random() - 0.5) * 32;
-      positions[i * 3 + 1] = Math.random() * 44 - 2;
-      positions[i * 3 + 2] = Math.random() * 34 - 2;
+      positions[i * 3] = (Math.random() - 0.5) * 40;
+      positions[i * 3 + 1] = Math.random() * 48 - 2;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * 40;
       seeds[i] = Math.random() * Math.PI * 2;
     }
     const geo = new THREE.BufferGeometry();
@@ -444,8 +456,12 @@ export class LiftScene {
     if (!this.weatherPoints || !this.weatherPoints.visible) return;
     const mode = this.weather;
     const fallOffset = (time * mode.fallSpeed) % 18;
-    this.weatherPoints.position.y = -fallOffset;
-    this.weatherPoints.position.x = Math.sin(time * 0.85) * (mode.swayAmp * 0.35);
+    const sway = Math.sin(time * 0.85) * (mode.swayAmp * 0.35);
+    if (this.view === 'game' && this.game?.player) {
+      this.weatherPoints.position.set(this.game.player.x + sway, -fallOffset, this.game.player.z);
+    } else {
+      this.weatherPoints.position.set(sway, -fallOffset, 15);
+    }
   }
 
   isVisible(o) {
@@ -457,6 +473,10 @@ export class LiftScene {
   }
 
   updateCameraFOV() {
+    if (this.game?.telescopeZoom) {
+      this.camera.updateProjectionMatrix();
+      return;
+    }
     const aspect = this.camera.aspect || 1.6;
     if (this.view === 'game') {
       const baseFov = 58;
@@ -558,12 +578,14 @@ export class LiftScene {
       this.hotelScene?.exterior,
       ...(this.mallScene?.floors ?? []),
       this.mallScene?.exterior,
+      this.mallScene?.elevatorGroup,
+      ...(this.mallScene?.atriumFeatures ?? []),
       ...(this.gameRoom?.children ?? []),
       ...(this.stairwellView?.root.children ?? []),
       ...(this.escalatorView?.root.children ?? []),
       this.rooftopPoolView?.root,
       this.guestRoomView?.root,
-      this.automaticDoors?.root,
+      ...(this.automaticDoors?.doors?.map((d) => d.group) ?? []),
     ]) {
       if (root) batchStaticMeshes(root);
     }
@@ -588,12 +610,12 @@ export class LiftScene {
       this.escalatorView?.root,
       this.automaticDoors?.root,
       this.hotelScene?.root,
+      this.hotelScene?.exterior,
       this.mallScene?.root,
       this.mallScene?.exterior,
-      this.mallScene?.elevatorGroup,
     ]) {
       root?.traverseVisible((o) => {
-        if (o.isMesh) meshes.push(o);
+        if (o.isMesh && !o.userData.isHitProxy) meshes.push(o);
       });
     }
     this.cachedStaticOcclusionMeshes = meshes;
@@ -626,11 +648,12 @@ export class LiftScene {
     for (const root of [
       this.npcView?.root,
       this.robotView?.root,
+      this.guestRoomView?.foodTray,
       this.mallScene?.elevatorGroup,
       this.mallScene?.crowdGroup,
     ]) {
       root?.traverseVisible((o) => {
-        if (o.isMesh) dynamicMeshes.push(o);
+        if (o.isMesh && !o.userData.isHitProxy) dynamicMeshes.push(o);
       });
     }
 
@@ -638,15 +661,23 @@ export class LiftScene {
       dynamicMeshes.length ? meshes.concat(dynamicMeshes) : meshes,
       false
     );
-    const first = surfaces.find((h) => this.isVisible(h.object));
-    if (!first) return null;
+    const visibleSurfaces = surfaces.filter((s) => this.isVisible(s.object));
+    const isDescendantOf = (obj, ancestor) => {
+      for (let p = obj; p; p = p.parent) {
+        if (p === ancestor) return true;
+      }
+      return false;
+    };
 
-    const hit = actionable.find(
-      (h) =>
-        this.isVisible(h.object) &&
-        h.distance <= first.distance + 0.02 &&
-        (!this.game?.active || this.game.accepts(h.object.userData))
-    );
+    const hit = actionable.find((h) => {
+      if (!this.isVisible(h.object)) return false;
+      if (this.game?.active && !this.game.accepts(h.object.userData)) return false;
+      const ownerRoot = h.object.userData?.ownerRoot;
+      const blocker = ownerRoot
+        ? visibleSurfaces.find((s) => !isDescendantOf(s.object, ownerRoot))
+        : visibleSurfaces[0];
+      return !blocker || h.distance <= blocker.distance + 0.02;
+    });
     return hit?.object ?? null;
   }
 
@@ -762,7 +793,7 @@ export class LiftScene {
         westInfill.position.set(-2.54, 1.16, 2.35);
         lobby.add(westInfill);
       }
-      decorateFloor(lobby, floor, { expanded, pickables: this.pickables });
+      decorateFloor(lobby, floor, { expanded, pickables: this.pickables, world: this.game?.world ?? null });
       this.gameRoom.add(lobby);
     }
 
@@ -1324,11 +1355,15 @@ export class LiftScene {
     const tod = this.timeOfDay;
     this.guestRoomView?.updateVisibility(floor, v === 'game');
     this.rooftopPoolView?.updateVisibility(floor, v === 'game', v === 'exterior' || v === 'shaft');
-    this.escalatorView?.updateVisibility(floor, v === 'game');
+    this.escalatorView?.updateVisibility(floor, v === 'game' || v === 'mall');
     this.stairwellView?.updateVisibility(floor, v === 'game');
     this.hotelScene?.updateVisibility(floor, v === 'game', v === 'exterior' || v === 'mall', this.game?.player);
-    this.mallScene?.updateVisibility(v, floor, v === 'game');
-    this.automaticDoors?.applyVisibility(floor, this.game?.player?.floor);
+    this.mallScene?.updateVisibility(v, floor, v === 'game', this.game?.active ? this.game.player : null);
+    this.automaticDoors?.applyVisibility(
+      floor,
+      v === 'game' ? this.game?.player?.floor : null,
+      v === 'game' || v === 'exterior' || v === 'mall'
+    );
     const inMallDaylight = v === 'mall' || (v === 'game' && floor >= 5 && (this.game?.player?.x ?? 0) <= -11.5);
     this.scene.background =
       v === 'exterior' || inMallDaylight || (v === 'game' && (floor === 5 || floor === 7 || floor === 14))
@@ -1370,11 +1405,24 @@ export class LiftScene {
       }
     }
     this.lastFloor = floor;
+    this.lastMallVisKey = this.computeMallVisKey(floor);
     this.rebuildOcclusionCache();
   }
 
-  update(c, mallController = null, mallControllerB = null) {
+  computeMallVisKey(visibleFloor) {
+    const p = this.game?.active ? this.game.player : null;
+    if (this.view !== 'game' || !p) {
+      return `${this.view}|${visibleFloor}`;
+    }
+    return `${this.view}|${visibleFloor}|${['cabin', 'room', 'stairs'].includes(p.zone) ? 'C' : 'O'}|${
+      p.x <= -11.5 ? 0 : p.x <= -9.0 ? 1 : p.x <= -6.0 ? 2 : 3
+    }|${p.z < 8.3 ? 0 : p.z < 10.0 ? 1 : p.z < 25.5 ? 2 : 3}`;
+  }
+
+  update(c, mallController = null, mallControllerB = null, dt = 1 / 60) {
     if (!this.ready) return;
+    const safeDt = Number.isFinite(dt) && dt >= 0 ? Math.min(dt, 0.1) : 1 / 60;
+    const simDt = c.paused ? 0 : safeDt;
     const mc = mallController ?? this.game?.mallController;
     const mcB = mallControllerB ?? this.game?.mallControllerB;
     const visibleFloor = this.game?.active ? this.game.player.floor : c.floor;
@@ -1385,9 +1433,16 @@ export class LiftScene {
       (this.game?.player?.x ?? 0) < 10.5 &&
       (this.game?.player?.z ?? 12) < 25;
     const inMallWing = this.view === 'game' && (this.game?.player?.x ?? 0) <= -14;
-    if (visibleFloor !== this.lastFloor || inMainLobby !== this.lastInMainLobby || inMallWing !== this.lastInMallWing) {
+    const mallVisKey = this.computeMallVisKey(visibleFloor);
+    if (
+      visibleFloor !== this.lastFloor ||
+      inMainLobby !== this.lastInMainLobby ||
+      inMallWing !== this.lastInMallWing ||
+      mallVisKey !== this.lastMallVisKey
+    ) {
       this.lastInMainLobby = inMainLobby;
       this.lastInMallWing = inMallWing;
+      this.lastMallVisKey = mallVisKey;
       this.applyVisibility(c);
     }
 
@@ -1396,10 +1451,18 @@ export class LiftScene {
     this.escalatorView?.update(c.time, c.paused, this.game?.escalators?.stopped);
     this.stairwellView?.update();
     this.hotelScene?.update(c.time, this.game?.player);
-    this.mallScene?.update(mc, c.time, this.game?.player, mcB);
+    const mallAnyVisible =
+      this.mallScene &&
+      (this.mallScene.root.visible ||
+        this.mallScene.exterior.visible ||
+        this.mallScene.elevatorGroup.visible ||
+        this.mallScene.crowdGroup.visible);
+    if (mallAnyVisible) {
+      this.mallScene.update(mc, c.time, this.game?.player, mcB, simDt);
+    }
     this.npcView?.update(c.time, visibleFloor, this.view);
     this.robotView?.update(c.time, visibleFloor, this.view);
-    this.automaticDoors?.update(0.016, this.game?.player);
+    this.automaticDoors?.update(simDt, this.game?.player, this.game?.npcs?.npcs);
 
     const y = c.position - 17.5;
     this.car.position.y = this.carBase.y + y;
@@ -1420,7 +1483,7 @@ export class LiftScene {
     const fanMode = c.cabinFanMode;
     if (this.cabinFanRotor && fanMode) {
       if (!c.paused && fanMode.speed > 0) {
-        this.cabinFanRotor.rotation.y += 0.06 * fanMode.speed;
+        this.cabinFanRotor.rotation.y += 3.6 * simDt * fanMode.speed;
       }
       if (this.cabinFanLedMat) {
         this.cabinFanLedMat.emissiveIntensity = fanMode.speed > 0 ? 0.65 : 0.08;
@@ -1449,7 +1512,8 @@ export class LiftScene {
 
     // Multi-beam optical safety curtain sensor indicator
     if (this.safetySensorMat) {
-      const obstructed = c.obstruction || Boolean(this.game?.player?.inDoorway?.());
+      const obstructed =
+        c.obstruction || Boolean(c.aligned() && c.door > 0.02 && this.game?.player?.inDoorway?.());
       if (obstructed) {
         const pulse = 0.5 + Math.sin((c.time || 0) * 14) * 0.5;
         this.safetySensorMat.color.setHex(0xff3322);
@@ -1498,7 +1562,7 @@ export class LiftScene {
       this.followY = y;
     }
 
-    const displayKey = `${c.floor}/${c.state}/${c.direction}/${c.alarm}/${c.vipMode}/${c.accessibleMode}/${c.target}/${c.cabinLightIndex}/${c.cabinFanIndex}/${c.cabinMusicIndex}/${c.tenKeyBuffer}/${c.tenKeyDisplay}/${Math.round(c.velocity * 10)}`;
+    const displayKey = `${c.floor}/${c.state}/${c.direction}/${c.alarm}/${c.vipMode}/${c.accessibleMode}/${c.door > 0 ? 1 : 0}/${Math.round(c.velocity * 10)}`;
     if (displayKey !== this.displayKey) {
       this.displayKey = displayKey;
       const ctx = this.lcdctx;
@@ -1516,7 +1580,11 @@ export class LiftScene {
       ctx.fillStyle = '#7fae9c';
       ctx.fillText(`V ${Math.abs(c.velocity).toFixed(2)} m/s   ${c.door === 0 ? 'LOCKED' : 'DOOR OPEN'}`, 24, 141);
       this.lcdtex.needsUpdate = true;
+    }
 
+    const staticDisplayKey = `${c.floor}/${c.direction}/${c.alarm}/${c.vipMode}/${c.accessibleMode}/${c.target}/${c.cabinLightIndex}/${c.cabinFanIndex}/${c.cabinMusicIndex}/${c.tenKeyBuffer}/${c.tenKeyDisplay}`;
+    if (staticDisplayKey !== this.staticDisplayKey) {
+      this.staticDisplayKey = staticDisplayKey;
       const f = this.floorCtx;
       f.fillStyle = '#081816';
       f.fillRect(0, 0, 512, 128);
@@ -1620,10 +1688,13 @@ export class LiftScene {
 
   render() {
     if (this.controls.enabled) this.controls.update();
-    if (this.postProcessingEnabled && this.composer) {
-      this.composer.render();
-    } else {
-      this.renderer.render(this.scene, this.camera);
+    if (this.postProcessingEnabled) {
+      if (!this.composer) this.setupPostProcessing();
+      if (this.composer) {
+        this.composer.render();
+        return;
+      }
     }
+    this.renderer.render(this.scene, this.camera);
   }
 }

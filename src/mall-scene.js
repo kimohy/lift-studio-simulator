@@ -1493,9 +1493,9 @@ export class MallScene {
       ctx.font = 'bold 22px sans-serif';
       ctx.fillText('팝콘 · 나초 · 에이드', w / 2, 205);
       ctx.fillStyle = '#ffe075';
-      ctx.fillRect(48, 290, w - 96, 52);
+      ctx.fillRect(28, 290, w - 56, 52);
       ctx.fillStyle = '#241118';
-      ctx.font = 'bold 22px sans-serif';
+      ctx.font = 'bold 20px sans-serif';
       ctx.fillText('ORDER COMBO', w / 2, 324);
     });
     const snackScreenMat = snackKioskTex
@@ -1555,13 +1555,13 @@ export class MallScene {
       });
     }
 
-    // 4. M5F 4DX Program Switcher Console (Lobby beside Gate), Top Spiral Slide Portal, Glamping Campfire, & Wishing Fountain
-    this.box(g, 'Mall_cinema_switcher', [0.75, 1.12, 0.55], [-44.2, 0.56, 12.6], m.charcoal, f, {
+    // 4. M5F 4DX Program Switcher Console (Inside Auditorium clear of Gate), Top Spiral Slide Portal, Glamping Campfire, & Wishing Fountain
+    this.box(g, 'Mall_cinema_switcher', [0.75, 1.12, 0.55], [-40.4, 0.56, 17.8], m.charcoal, f, {
       action: 'mallCinemaSwitch',
       floorIndex: f,
       label: 'IMAX 4DX 상영 영화 실시간 변경 🎬',
     });
-    this.box(g, 'Mall_cinema_switcher_led', [0.46, 0.16, 0.36], [-44.2, 1.18, 12.6], m.cyanLed, null, {
+    this.box(g, 'Mall_cinema_switcher_led', [0.46, 0.16, 0.36], [-40.4, 1.18, 17.8], m.cyanLed, null, {
       action: 'mallCinemaSwitch',
       floorIndex: f,
       label: '상영작 전환',
@@ -2004,19 +2004,28 @@ export class MallScene {
         }
 
         // Effortless Hall Call Plate on front-right jamb
+        const plateInfo = {
+          action: 'mallHall',
+          floorIndex: f,
+          direction: f === 13 ? -1 : 1,
+          carIndex: carIdx,
+          label: `${meta.mallCode} ${f === 13 ? '하행' : '상행'} 호출 (${carIdx === 0 ? 'A호기' : 'B호기'})`,
+        };
         const plate = this.box(
           g,
           `Mall_hall_plate_${meta.mallCode}${unitTag}`,
-          [0.3, 0.56, 0.06],
-          [bx + 0.88, fy + 1.18, bz + 1.22],
-          m.charcoal
+          [0.32, 0.58, 0.07],
+          [bx + 0.88, fy + 1.18, bz + 1.24],
+          m.charcoal,
+          null,
+          plateInfo
         );
         plate.userData.dynamic = true;
         if (f < 13) {
           const upBtn = this.makeCopButton(
             g,
-            [bx + 0.88, fy + 1.32, bz + 1.27],
-            [0.16, 0.16, 0.05],
+            [bx + 0.88, fy + 1.33, bz + 1.30],
+            [0.18, 0.18, 0.06],
             {
               action: 'mallHall',
               floorIndex: f,
@@ -2031,8 +2040,8 @@ export class MallScene {
         if (f > 0) {
           const dnBtn = this.makeCopButton(
             g,
-            [bx + 0.88, fy + 1.06, bz + 1.27],
-            [0.16, 0.16, 0.05],
+            [bx + 0.88, fy + 1.05, bz + 1.30],
+            [0.18, 0.18, 0.06],
             {
               action: 'mallHall',
               floorIndex: f,
@@ -2140,7 +2149,7 @@ export class MallScene {
         this.mallCarButtons.push(b);
       }
 
-      // 2) Right Side-Wall Horizontal Wheelchair-Accessible COP (장애인용 가로형 조작반, y = 0.94m)
+      // 2) Right Side-Wall Horizontal Wheelchair-Accessible COP (장애인용 가로형 조작반, y = 0.92m)
       const accBlueMat = new THREE.MeshStandardMaterial({
         color: 0x1e5aa8,
         emissive: 0x0a2548,
@@ -2148,12 +2157,12 @@ export class MallScene {
         roughness: 0.35,
         metalness: 0.45,
       });
-      this.box(car, `Mall_car_cop_accessible_frame${unitTag}`, [0.032, 0.25, 1.36], [1.015, 0.94, -0.10], accBlueMat);
+      this.box(car, `Mall_car_cop_accessible_frame${unitTag}`, [0.032, 0.34, 1.38], [1.015, 0.92, -0.10], accBlueMat);
       const copPlateAcc = this.box(
         car,
         `Mall_car_cop_plate_accessible${unitTag}`,
-        [0.04, 0.20, 1.28],
-        [1.005, 0.94, -0.10],
+        [0.04, 0.29, 1.30],
+        [1.005, 0.92, -0.10],
         m.charcoal
       );
       copPlateAcc.userData.dynamic = true;
@@ -2173,16 +2182,16 @@ export class MallScene {
       this.mallAccessibleButtons.push(accToggleBtn);
 
       for (const [idx, f] of MALL_VALID_FLOORS.entries()) {
-        // B5..B1 on lower row (idx < 5), M1F..M5F on upper row (idx >= 5)
+        // B5..B1 on lower row (idx < 5, y=0.85), M1F..M5F on upper row (idx >= 5, y=0.99)
         const isUpper = idx >= 5;
         const colIdx = idx % 5;
-        const bzOff = 0.26 - colIdx * 0.14;
-        const byOff = isUpper ? 0.99 : 0.89;
+        const bzOff = 0.26 - colIdx * 0.145;
+        const byOff = isUpper ? 0.99 : 0.85;
         const code = f < 5 ? FLOORS[f] : mallFloorMeta(f).mallCode;
         const accBtn = this.makeCopButton(
           car,
           [0.975, byOff, bzOff],
-          [0.042, 0.082, 0.115],
+          [0.045, 0.084, 0.118],
           {
             action: 'mallCar',
             floorIndex: f,
@@ -2196,14 +2205,14 @@ export class MallScene {
       }
 
       for (const [bzOff, action, keyLabel, title] of [
-        [-0.45, 'mallOpen', '◀▶', '장애인 조작반 · 문 열림'],
-        [-0.57, 'mallClose', '▶◀', '장애인 조작반 · 문 닫힘'],
-        [-0.69, 'mallAlarm', '🚨', '장애인 조작반 · 비상 호출'],
+        [-0.46, 'mallOpen', '◀▶', '장애인 조작반 · 문 열림'],
+        [-0.58, 'mallClose', '▶◀', '장애인 조작반 · 문 닫힘'],
+        [-0.70, 'mallAlarm', '🚨', '장애인 조작반 · 비상 호출'],
       ]) {
         const b = this.makeCopButton(
           car,
-          [0.975, 0.94, bzOff],
-          [0.042, 0.12, 0.095],
+          [0.975, 0.92, bzOff],
+          [0.045, 0.12, 0.095],
           { action, carIndex: carIdx, accessible: true, label: title },
           keyLabel
         );

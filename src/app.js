@@ -758,6 +758,14 @@ if ($('topbar-guide')) {
     game?.openConciergeGuide(true);
   };
 }
+if ($('toggle-backend')) {
+  $('toggle-backend').onclick = () => {
+    const show = !document.body.classList.contains('show-simulator-backend');
+    window.liftStudio.setSimulatorBackendVisible(show);
+    $('toggle-backend').setAttribute('aria-pressed', String(show));
+    $('toggle-backend').classList.toggle('active', show);
+  };
+}
 
 $('obstruction').onclick = () => {
   const c = getActiveController();
@@ -1188,6 +1196,10 @@ window.liftStudio = {
     document.body.classList.toggle('show-simulator-backend', show);
     for (const el of document.querySelectorAll('.simulator-backend')) {
       el.hidden = !show;
+    }
+    if ($('toggle-backend')) {
+      $('toggle-backend').setAttribute('aria-pressed', String(show));
+      $('toggle-backend').classList.toggle('active', show);
     }
     view?.resize?.();
     return show;

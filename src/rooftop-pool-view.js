@@ -315,15 +315,29 @@ export class RooftopPoolView {
 
     // 4. Heated Whirlpool Jacuzzi Spa on the East Deck (x = 8.5, z = 17.5)
     const jacuzziData = { action: 'poolJacuzzi', floorIndex: POOL_FLOOR, dynamic: true };
-    makePickable(cylinder(g, 'Jacuzzi_outer_tub', 1.72, 1.65, 0.52, [8.5, 0.26, 17.5], m.marble, 28), jacuzziData);
-    makePickable(cylinder(g, 'Jacuzzi_inner_rim', 1.48, 1.42, 0.36, [8.5, 0.18, 17.5], m.tile, 28), jacuzziData);
+    const outerWallMat = m.marble.clone();
+    outerWallMat.side = THREE.DoubleSide;
+    const outerTub = new THREE.Mesh(new THREE.CylinderGeometry(1.72, 1.65, 0.52, 28, 1, true), outerWallMat);
+    outerTub.name = 'Jacuzzi_outer_tub';
+    outerTub.position.set(8.5, 0.26, 17.5);
+    g.add(outerTub);
+    makePickable(outerTub, jacuzziData);
+
+    const topLip = new THREE.Mesh(new THREE.RingGeometry(1.42, 1.72, 28), outerWallMat);
+    topLip.name = 'Jacuzzi_top_lip';
+    topLip.rotation.x = -Math.PI / 2;
+    topLip.position.set(8.5, 0.52, 17.5);
+    g.add(topLip);
+    makePickable(topLip, jacuzziData);
+
+    makePickable(cylinder(g, 'Jacuzzi_inner_rim', 1.46, 1.42, 0.32, [8.5, 0.16, 17.5], m.tile, 28), jacuzziData);
     this.jacuzziWater = cylinder(
       g,
       'Jacuzzi_warm_water',
       1.44,
       1.42,
-      0.14,
-      [8.5, 0.44, 17.5],
+      0.08,
+      [8.5, 0.46, 17.5],
       m.jacuzziWater,
       28
     );
@@ -1133,7 +1147,7 @@ export class RooftopPoolView {
     this.waterMesh.scale.x = this.waterBaseScale.x * (1.0 + Math.sin(time * 1.6) * 0.005);
     this.waterMesh.scale.z = this.waterBaseScale.z * (1.0 + Math.cos(time * 1.4) * 0.004);
     if (this.jacuzziWater) {
-      this.jacuzziWater.position.y = 0.44 + Math.sin(time * 3.2) * 0.01;
+      this.jacuzziWater.position.y = 0.46 + Math.sin(time * 3.2) * 0.008;
     }
 
     // Arching fountain jets

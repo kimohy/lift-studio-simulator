@@ -110,7 +110,7 @@ export class HotelWorld {
     }
     // Exclude Dual Mall Panoramic Elevator Shafts & Landing Thresholds (Car A @ -26.4, Car B @ -29.6, z = 10.0)
     if (
-      inside(x, z, MALL_LIFT_2_X - 1.35, MALL_LIFT_X + 1.35, MALL_LIFT_Z - 1.2, MALL_LIFT_Z + 1.45)
+      inside(x, z, MALL_LIFT_2_X - 1.38, MALL_LIFT_X + 1.38, MALL_LIFT_Z - 1.42, MALL_LIFT_Z + 1.45)
     ) {
       return false;
     }

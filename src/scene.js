@@ -210,7 +210,7 @@ export class LiftScene {
               x: ((e.clientX - r.left) / r.width) * 2 - 1,
               y: -((e.clientY - r.top) / r.height) * 2 + 1,
             };
-      const hit = this.getInteraction(point, this.game?.active ? 2.5 : Infinity);
+      const hit = this.getInteraction(point, this.game?.active ? 4.2 : Infinity);
       if (hit) {
         this.onAction(hit.userData.action, hit.userData.floorIndex, hit.userData.direction, hit.userData);
       }
@@ -1052,10 +1052,10 @@ export class LiftScene {
           const oy = r * CH;
           actx.fillStyle = '#18242c';
           actx.fillRect(ox, oy, CW, CH);
-          actx.strokeStyle = floorIndex === 5 ? '#56d8c4' : '#536878';
+          actx.strokeStyle = floorIndex === 5 ? '#8e7b52' : '#536878';
           actx.lineWidth = 4;
           actx.strokeRect(ox + 3, oy + 3, CW - 6, CH - 6);
-          actx.fillStyle = floorIndex === 5 ? '#7ef7e1' : '#eef5f9';
+          actx.fillStyle = '#eef5f9';
           actx.font = 'bold 34px sans-serif';
           actx.textAlign = 'center';
           actx.fillText(FLOORS[floorIndex], ox + CW / 2, oy + 46);

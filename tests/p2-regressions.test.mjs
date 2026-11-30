@@ -9,14 +9,16 @@ import { AutomaticDoorSystem } from '../src/automatic-doors.js';
 import { LiftController, PITCH } from '../src/controller.js';
 import { HotelSoundEffects } from '../src/elevator-audio.js';
 import { EmergencyAlarm } from '../src/emergency-alarm.js';
+import { Escalators } from '../src/escalator.js';
 import { EscalatorView } from '../src/escalator-view.js';
 import { decorateFloor } from '../src/floor-interiors.js';
 import { GameMode } from '../src/game-mode.js';
 import { GuestRoom } from '../src/guest-room.js';
 import { GuestRoomView } from '../src/guest-room-view.js';
+import { HotelNPCSystem } from '../src/hotel-npcs.js';
 import { HotelScene } from '../src/hotel-scene.js';
-import { HotelStay } from '../src/hotel-stay.js';
-import { HotelWorld, MALL_VALID_FLOORS } from '../src/hotel-world.js';
+import { HotelStay, MALL_FAST_TRAVEL_SPOTS } from '../src/hotel-stay.js';
+import { HotelWorld, MALL_LIFT_X, MALL_LIFT_Z, MALL_VALID_FLOORS } from '../src/hotel-world.js';
 import { MallScene } from '../src/mall-scene.js';
 import { WalkingPlayer } from '../src/player.js';
 import { RecordedUtterance, RecordedVoice } from '../src/recorded-voice.js';
@@ -330,4 +332,81 @@ test('P2-scenes-game: 301 bypass fix, suite fallback msg, dining chairs, telesco
   } finally {
     await new Promise((resolve) => srv.close(resolve));
   }
+});
+
+test('P2-browser-qa: skybridge safe spawn, mall cabin margin, NPC COP clearance, cinema wall lock, minimap & Jacuzzi visibility', () => {
+  const world = new HotelWorld();
+  const esc = new Escalators();
+  const sky = MALL_FAST_TRAVEL_SPOTS.find((s) => s.id === 'mall-skybridge');
+  assert.ok(sky);
+  assert.equal(esc.contains(sky.x, sky.z, sky.floor), false, 'mall-skybridge spawn must be outside escalator trap');
+  assert.equal(world.canOccupy(sky.floor, sky.x, sky.z), true);
+
+  // Mall cabin interior keeps camera safe margin from glass walls
+  const mcA = new LiftController({ minFloor: 0, maxFloor: 13, allowedFloors: MALL_VALID_FLOORS, startFloor: 5 });
+  const mcB = new LiftController({ minFloor: 0, maxFloor: 13, allowedFloors: MALL_VALID_FLOORS, startFloor: 9 });
+  const player = new WalkingPlayer(null, world, esc, null, null, mcA, mcB);
+  player.zone = 'mallCabin';
+  player.activeMallCar = 'A';
+  player.floor = 5;
+  player.x = MALL_LIFT_X;
+  player.z = MALL_LIFT_Z;
+  assert.equal(player.canOccupy(MALL_LIFT_X + 0.9, MALL_LIFT_Z, mcA, mcA, mcB), false);
+  assert.equal(player.canOccupy(MALL_LIFT_X, MALL_LIFT_Z - 0.78, mcA, mcA, mcB), false);
+  assert.equal(world.canOccupy(13, -29.6, MALL_LIFT_Z - 1.3), false, 'rear M5F shaft margin blocks clipping');
+
+  // NPC cabin slots stay clear of main right-hand COP
+  const npcs = new HotelNPCSystem(world);
+  npcs.npcs.forEach((npc) => {
+    const slot = npcs.chooseFreeCabinSlot(npc);
+    assert.ok(slot.x <= 0.15, `NPC cabin slot x=${slot.x} must stay clear of right COP`);
+  });
+
+  // M5F cinema screen/switcher blocked outside auditorium
+  const gm = Object.create(GameMode.prototype);
+  gm.active = true;
+  gm.controller = new LiftController({ startFloor: 13 });
+  gm.mallController = mcA;
+  gm.mallControllerB = mcB;
+  gm.stay = new HotelStay();
+  gm.player = { floor: 13, zone: 'lobby', x: -37.5, z: 12.0, yaw: 0, inDoorway: () => false, inMallDoorway: () => false };
+  assert.equal(gm.accepts({ action: 'mallCinemaScreen', floorIndex: 13 }), false);
+  assert.equal(gm.accepts({ action: 'mallCinemaSwitch', floorIndex: 13 }), false);
+  gm.player.x = -41.5;
+  gm.player.z = 16.0;
+  assert.equal(gm.accepts({ action: 'mallCinemaScreen', floorIndex: 13 }), true);
+
+  // Minimap labels: 10F Rooftop Pool, Mall M3F without redundant hotel floor prefix
+  let captionText = '';
+  const prevDoc = globalThis.document;
+  globalThis.document = {
+    getElementById(id) {
+      if (id === 'minimap-caption') {
+        return {
+          set textContent(v) {
+            captionText = v;
+          },
+        };
+      }
+      return null;
+    },
+  };
+  try {
+    gm.player = { floor: 14, zone: 'lobby', x: 0, z: 10, yaw: 0 };
+    gm.renderMinimap();
+    assert.ok(captionText.includes('루프탑 풀'), `10F minimap should say 루프탑 풀, got: ${captionText}`);
+    gm.player = { floor: 9, zone: 'lobby', x: -20.8, z: 20.9, yaw: 0 };
+    gm.renderMinimap();
+    assert.equal(captionText.startsWith('M3F'), true, `M3F minimap should start with M3F, got: ${captionText}`);
+  } finally {
+    globalThis.document = prevDoc;
+  }
+
+  // Jacuzzi outer cylinder is open-ended so water surface is visible
+  withMockCanvas(() => {
+    const pView = new RooftopPoolView(new THREE.Scene(), new RooftopPool(), []);
+    const outerTub = pView.root.getObjectByName('Jacuzzi_outer_tub');
+    assert.equal(outerTub.geometry.parameters.openEnded, true);
+    assert.ok(pView.root.getObjectByName('Jacuzzi_top_lip'));
+  });
 });

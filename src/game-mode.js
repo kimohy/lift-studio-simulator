@@ -201,6 +201,12 @@ export class GameMode {
       }
       if (!this.active) return;
       if (e.code === 'Escape') {
+        if (this.telescopeZoom) {
+          this.telescopeZoom = false;
+          this.restoreDefaultFOV();
+          this.message('🔭 망원경 시야를 종료했습니다.');
+          return;
+        }
         if (document.body.classList.contains('game-fullscreen')) {
           this.leaveFullscreen();
           return;
@@ -645,8 +651,8 @@ export class GameMode {
         <div class="dir-floor-badge">${FLOORS[f]}<small>F</small></div>
         <div class="dir-floor-info">
           <div class="dir-floor-title">
-            <strong>${usage.ko}</strong>
-            <span class="dir-en">${usage.en}</span>
+            <strong>${f === 14 ? meta.sideKo : usage.ko}</strong>
+            <span class="dir-en">${f === 14 ? meta.sideEn : usage.en}</span>
           </div>
           <div class="dir-floor-desc">${meta.desc}${mallInfo ? ` · <strong>[그랜드 몰 7m]</strong> ${mallInfo.ko}` : f >= 6 ? ` · [그랜드 몰 ${mallFloorMeta(f).mallCode} 2배 층고 오픈 보이드]` : ''}</div>
           ${badges.length ? `<div class="dir-badges">${badges.join(' ')}</div>` : ''}
@@ -745,7 +751,8 @@ export class GameMode {
     this.view?.applyVisibility?.(this.controller);
     this.applyCamera();
     const floorLabel = FLOORS[floorIndex] + 'F';
-    const msg = `✨ [${floorLabel} · ${floorUsage(floorIndex).ko}](으)로 빠르게 이동했습니다.`;
+    const usageLabel = floorIndex === 14 ? floorMeta(14, '10').sideKo : floorUsage(floorIndex).ko;
+    const msg = `✨ [${floorLabel} · ${usageLabel}](으)로 빠르게 이동했습니다.`;
     this.message(msg);
     this.messageUntil = performance.now() + 4500;
     this.updateHUD();
@@ -754,7 +761,7 @@ export class GameMode {
 
   triggerCurrentHit() {
     const ndc = document.pointerLockElement === this.view.canvas || this.isTouch ? { x: 0, y: 0 } : this.cursor;
-    const hit = this.currentHit || this.view.getInteraction(ndc, 2.5);
+    const hit = this.currentHit || this.view.getInteraction(ndc, 4.2);
     if (hit && hit.userData?.action) {
       this.view.onAction?.(hit.userData.action, hit.userData.floorIndex, hit.userData.direction, hit.userData);
       this.updateHUD();
@@ -1308,6 +1315,14 @@ export class GameMode {
     if (!this.active) return true;
     if (data.action === 'floorAmenity') {
       return !['cabin', 'mallCabin'].includes(this.player.zone) && data.floorIndex === this.player.floor;
+    }
+    if (data.action === 'mallCinemaScreen' || data.action === 'mallCinemaSwitch') {
+      return (
+        this.player.floor === 13 &&
+        this.player.zone === 'lobby' &&
+        this.player.x <= -39.5 &&
+        this.player.z >= 13.8
+      );
     }
     if (MALL_ACTIONS.has(data.action)) {
       return (
@@ -2432,7 +2447,7 @@ export class GameMode {
       document.pointerLockElement === this.view.canvas || this.isTouch
         ? { x: 0, y: 0 }
         : this.cursor;
-    const hit = this.view.getInteraction(ndc, 2.5);
+    const hit = this.view.getInteraction(ndc, 4.2);
     this.currentHit = hit;
     this.view.canvas.style.cursor = hit ? 'pointer' : this.dragging ? 'grabbing' : 'crosshair';
     $('game-crosshair')?.classList.toggle('targeted', !!hit);
@@ -2482,8 +2497,20 @@ export class GameMode {
     const inMall = p.zone === 'mallCabin' || p.x <= -14.0;
     const f = p.zone === 'cabin' ? c.floor : p.zone === 'mallCabin' ? mc.floor : p.floor;
     if ($('minimap-caption')) {
-      const capUsage = inMall && f <= MALL_MAX_FLOOR ? mallFloorMeta(f, FLOORS[f]).ko : floorUsage(f).ko;
-      $('minimap-caption').textContent = `${FLOORS[f]}F · ${capUsage} RADAR`;
+      if (inMall && f <= MALL_MAX_FLOOR) {
+        const mMeta = mallFloorMeta(f, FLOORS[f]);
+        const shortMallMap = {
+          5: 'M1F · 아트리움',
+          7: 'M2F · 별마당',
+          9: 'M3F · 테크/브리지',
+          11: 'M4F · 고메/포레스트',
+          13: 'M5F · IMAX 시네마',
+        };
+        $('minimap-caption').textContent = shortMallMap[f] || `${mMeta.mallCode} · 몰 주차장`;
+      } else {
+        const hotelUsage = f === 14 ? '루프탑 풀' : floorUsage(f).ko;
+        $('minimap-caption').textContent = `${FLOORS[f]}F · ${hotelUsage} RADAR`;
+      }
     }
     const canvas = $('game-minimap');
     const ctx = canvas?.getContext?.('2d');

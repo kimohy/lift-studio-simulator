@@ -118,10 +118,10 @@ export class WalkingPlayer {
     const activeAligned = Boolean(activeMc && activeMc.aligned() && activeMc.floor === this.floor);
 
     const doorMaxZ = MALL_LIFT_Z + 1.45 + 1e-6;
-    const inCarACabin = Math.abs(x - MALL_LIFT_X) <= 1.0 && z >= MALL_LIFT_Z - 0.85 && z <= MALL_LIFT_Z + 0.85;
-    const inCarADoor = Math.abs(x - MALL_LIFT_X) <= 0.45 && z > MALL_LIFT_Z + 0.85 && z <= doorMaxZ;
-    const inCarBCabin = Math.abs(x - MALL_LIFT_2_X) <= 1.0 && z >= MALL_LIFT_Z - 0.85 && z <= MALL_LIFT_Z + 0.85;
-    const inCarBDoor = Math.abs(x - MALL_LIFT_2_X) <= 0.45 && z > MALL_LIFT_Z + 0.85 && z <= doorMaxZ;
+    const inCarACabin = Math.abs(x - MALL_LIFT_X) <= 0.78 && z >= MALL_LIFT_Z - 0.65 && z <= MALL_LIFT_Z + 0.72;
+    const inCarADoor = Math.abs(x - MALL_LIFT_X) <= 0.45 && z > MALL_LIFT_Z + 0.72 && z <= doorMaxZ;
+    const inCarBCabin = Math.abs(x - MALL_LIFT_2_X) <= 0.78 && z >= MALL_LIFT_Z - 0.65 && z <= MALL_LIFT_Z + 0.72;
+    const inCarBDoor = Math.abs(x - MALL_LIFT_2_X) <= 0.45 && z > MALL_LIFT_Z + 0.72 && z <= doorMaxZ;
 
     if (this.zone === 'mallCabin') {
       const inOwnCabin = this.activeMallCar === 'B' ? inCarBCabin : inCarACabin;
@@ -240,14 +240,14 @@ export class WalkingPlayer {
       if (this.canOccupy(this.x, nz, c, mcA, mcB)) this.z = nz;
 
       const inCarACabin =
-        Math.abs(this.x - MALL_LIFT_X) <= 1.0 && this.z >= MALL_LIFT_Z - 0.85 && this.z <= MALL_LIFT_Z + 0.85;
+        Math.abs(this.x - MALL_LIFT_X) <= 0.78 && this.z >= MALL_LIFT_Z - 0.65 && this.z <= MALL_LIFT_Z + 0.72;
       const inCarBCabin =
-        Math.abs(this.x - MALL_LIFT_2_X) <= 1.0 && this.z >= MALL_LIFT_Z - 0.85 && this.z <= MALL_LIFT_Z + 0.85;
+        Math.abs(this.x - MALL_LIFT_2_X) <= 0.78 && this.z >= MALL_LIFT_Z - 0.65 && this.z <= MALL_LIFT_Z + 0.72;
 
       const activeLiftX = this.activeMallCar === 'B' ? MALL_LIFT_2_X : MALL_LIFT_X;
       const inOwnMallDoorway =
         Math.abs(this.x - activeLiftX) <= 0.45 &&
-        this.z > MALL_LIFT_Z + 0.85 &&
+        this.z > MALL_LIFT_Z + 0.72 &&
         this.z <= MALL_LIFT_Z + 1.45 + 1e-6;
 
       if (inCarACabin || inCarBCabin) {

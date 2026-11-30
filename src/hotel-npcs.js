@@ -2,10 +2,10 @@ import { floorUsage } from './building.js';
 import { FLOORS, PITCH } from './controller.js';
 
 const CABIN_SLOTS = [
-  { x: -0.4, z: -0.26 },
-  { x: 0.4, z: -0.26 },
-  { x: -0.4, z: 0.14 },
-  { x: 0.4, z: 0.14 },
+  { x: -0.46, z: -0.36 },
+  { x: 0.12, z: -0.38 },
+  { x: -0.46, z: 0.06 },
+  { x: -0.08, z: -0.14 },
 ];
 
 const WAIT_SLOTS = [

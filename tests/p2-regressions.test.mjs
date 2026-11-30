@@ -408,5 +408,53 @@ test('P2-browser-qa: skybridge safe spawn, mall cabin margin, NPC COP clearance,
     const outerTub = pView.root.getObjectByName('Jacuzzi_outer_tub');
     assert.equal(outerTub.geometry.parameters.openEnded, true);
     assert.ok(pView.root.getObjectByName('Jacuzzi_top_lip'));
+
+    // Every Mall store has crafted 3D brand products & custom display fixtures (no blank placeholder cubes)
+    const storeWorld = new HotelWorld();
+    const storePickables = [];
+    const mall = new MallScene(new THREE.Scene(), storeWorld, storePickables);
+    const expectedStores = [
+      ['Mall_store_MAISON_CHANEL', 'Store_prod_mannequin_L', 'Store_prod_no5_R', 'Store_prod_flap_cream'],
+      ['Mall_store_HERMÈS_PARIS', 'Store_prod_birkin_L', 'Hermes_box_bot'],
+      ['Mall_store_ROLEX_&_CARTIER', 'Store_prod_rolex_L', 'Store_prod_ring_diamond'],
+      ['Mall_store_GENTLE_MONSTER', 'Store_prod_gm_L', 'GM_kinetic_monolith'],
+      ['Mall_store_NIKE_RISE_SEOUL', 'Store_prod_jordan_L', 'Store_prod_nike_hero'],
+      ['Mall_store_ADER_ERROR', 'Store_prod_ader_L', 'Wall_ader_rack'],
+      ['Mall_store_OLIVE_YOUNG_LUXE', 'Store_prod_luxe_L', 'Vanity_mirror_ring'],
+      ['Mall_store_APPLE_GRAND_ATRIUM', 'Store_prod_macbook_L', 'Hero_macbook', 'Hero_iphone_1'],
+      ['Mall_store_GALAXY_AI_STUDIO', 'Store_prod_zfold_L', 'Hero_galaxy_book'],
+      ['Mall_store_SONY_PLAYSTATION', 'Store_prod_ps5_L', 'Hero_ps5_console', 'Hero_dualsense_1'],
+      ['Mall_store_LEGO_&_ART_TOY', 'Store_prod_brick_red_L', 'Store_prod_bearbrick_R', 'Hero_arttoy_bear'],
+      ['Mall_store_GORDON_RAMSAY_BURGER', 'Store_prod_hell_burger_L', 'Hero_signature_burger'],
+      ['Mall_store_SUSHI_SORA_OMAKASE', 'Store_prod_omakase_L', 'Hero_sushi_platter'],
+      ['Mall_store_OSTERIA_TRUFFLE', 'Store_prod_pizza_L', 'Cheese_wheel_R'],
+      ['Mall_store_KYOTO_MATCHA_LAB', 'Store_prod_matcha_L', 'Matcha_stone_mill_top'],
+      ['Mall_store_GRAND_CINEMA_TICKETS', 'Cinema_poster_box_L', 'Hero_clapper'],
+      ['Mall_store_GOURMET_POPCORN_BAR', 'Store_prod_popcorn_L', 'Pop_machine_frame'],
+    ];
+    for (const [storeName, ...prodNames] of expectedStores) {
+      const store = mall.root.getObjectByName(storeName);
+      assert.ok(store, `missing store ${storeName}`);
+      assert.equal(store.getObjectByName('Store_showcase_item'), undefined, `${storeName} must not use blank showcase placeholder`);
+      let meshCount = 0;
+      store.traverse((o) => {
+        if (o.isMesh) meshCount++;
+      });
+      assert.ok(meshCount >= 20, `${storeName} should have rich 3D merchandise (${meshCount} meshes)`);
+      for (const pn of prodNames) {
+        assert.ok(store.getObjectByName(pn), `${storeName} missing crafted product ${pn}`);
+      }
+    }
+    // batchStaticMeshes cleanly merges decorative static product parts per floor
+    let beforeMeshes = 0;
+    mall.floors[5].traverse((o) => {
+      if (o.isMesh) beforeMeshes++;
+    });
+    batchStaticMeshes(mall.floors[5]);
+    let afterMeshes = 0;
+    mall.floors[5].traverse((o) => {
+      if (o.isMesh) afterMeshes++;
+    });
+    assert.ok(afterMeshes < beforeMeshes, `expected static product meshes on M1F to batch cleanly (${beforeMeshes} -> ${afterMeshes})`);
   });
 });

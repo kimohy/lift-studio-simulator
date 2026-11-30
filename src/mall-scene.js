@@ -5,6 +5,7 @@ import { FLOORS, PITCH } from './controller.js';
 import { MALL_CINEMA_MOVIES } from './hotel-stay.js';
 import { MALL_LIFT_2_X, MALL_LIFT_X, MALL_LIFT_Z } from './hotel-world.js';
 import { hotelSignTexture } from './hotel-sign.js';
+import { populateStoreInterior } from './store-displays.js';
 
 const unitBox = new THREE.BoxGeometry(1, 1, 1);
 const unitCyl = new THREE.CylinderGeometry(1, 1, 1, 14);
@@ -629,14 +630,6 @@ export class MallScene {
       const wx = side * (doorW / 2 + wingW / 2);
       this.box(shop, 'Store_display_base', [wingW, 0.55, 0.22], [wx, 0.275, d / 2], accentMat);
       this.box(shop, 'Store_window_glass', [wingW, 3.3, 0.06], [wx, 2.2, d / 2], this.m.glass);
-      // Display mannequin/product cube inside front showcase
-      const prodMat = new THREE.MeshStandardMaterial({ color: productColor, roughness: 0.35, metalness: 0.45 });
-      const disp = this.box(shop, 'Store_showcase_item', [0.55, 1.05, 0.45], [wx, 1.08, d / 2 - 0.5], prodMat, null, {
-        action,
-        floorIndex: f,
-        label: `${brandKo} (${brandEn})`,
-      });
-      disp.userData.storeName = brandKo;
     }
 
     // Glowing Storefront Marquee Header (y = 4.2m) & Brand Signboard
@@ -644,20 +637,18 @@ export class MallScene {
     this.box(shop, 'Store_marquee_trim', [w + 0.08, 0.08, 0.28], [0, 3.84, d / 2], accentMat);
     this.sign(shop, `Store_sign_${brandEn}`, [brandEn, brandKo], [0, 4.55, d / 2 + 0.14], [Math.min(w - 0.5, 5.2), 1.05], 0);
 
-    // Walk-in Checkout Counter & Interactive Merchandise Table
+    // Walk-in Checkout Counter & Custom Branded 3D Merchandise / Showcase Displays
     const interactiveInfo = { action, floorIndex: f, label: `${brandKo} · ${brandEn}` };
-    this.box(shop, 'Store_counter', [Math.min(w - 2.4, 3.2), 1.02, 0.85], [0, 0.51, -d / 2 + 1.0], accentMat, null, interactiveInfo);
+    const counter = this.box(shop, 'Store_counter', [Math.min(w - 2.4, 3.2), 1.02, 0.85], [0, 0.51, -d / 2 + 1.0], accentMat, null, interactiveInfo);
+    counter.userData.storeName = brandKo;
     this.box(shop, 'Store_counter_top', [Math.min(w - 2.3, 3.3), 0.07, 0.94], [0, 1.06, -d / 2 + 1.0], this.m.terrazzo);
 
-    const kiosk = this.box(shop, 'Store_feature_display', [1.4, 0.88, 0.95], [0, 0.44, 0.2], accentMat, null, interactiveInfo);
-    kiosk.userData.storeName = brandKo;
-    const glowProd = new THREE.MeshStandardMaterial({
-      color: productColor,
-      emissive: productColor,
-      emissiveIntensity: 0.22,
-      roughness: 0.3,
+    populateStoreInterior(shop, spec, {
+      f,
+      wallH,
+      interactiveInfo,
+      pickables: this.pickables,
     });
-    this.box(shop, 'Store_hero_product', [0.8, 0.38, 0.5], [0, 1.08, 0.2], glowProd, null, interactiveInfo);
 
     // Register compact physical obstacle ONLY on rear half / counter of store & side glass wings so player walks up cleanly
     const c = Math.cos(rotY);
@@ -716,6 +707,7 @@ export class MallScene {
       rotY: 0,
       brandEn: 'MAISON CHANEL',
       brandKo: 'M1F 샤넬 하이엔드 부티크',
+      theme: 'chanel',
       action: 'mallShop',
       accentMat: m.charcoal,
       productColor: 0xe6c87a,
@@ -728,6 +720,7 @@ export class MallScene {
       rotY: 0,
       brandEn: 'HERMÈS PARIS',
       brandKo: 'M1F 에르메스 플래그십',
+      theme: 'hermes',
       action: 'mallShop',
       accentMat: m.warmWood,
       productColor: 0xd97336,
@@ -740,6 +733,7 @@ export class MallScene {
       rotY: Math.PI,
       brandEn: 'ROLEX & CARTIER',
       brandKo: 'M1F 하이주얼리 워치 살롱',
+      theme: 'watchJewelry',
       action: 'mallShop',
       accentMat: m.champagne,
       productColor: 0x70c7b4,
@@ -914,22 +908,22 @@ export class MallScene {
     // Themed Flagship Stores per Double-Height Floor — all pushed flush against outer walls for wide walkways!
     const storesByFloor = {
       7: [
-        { x: -15.92, z: 16.5, w: 7.2, d: 3.4, rotY: -Math.PI / 2, brandEn: 'GENTLE MONSTER', brandKo: 'M2F 젠틀몬스터 아트 쇼룸', action: 'mallShop', accentMat: m.charcoal, productColor: 0xe69f54 },
-        { x: -15.92, z: 25.0, w: 6.4, d: 3.4, rotY: -Math.PI / 2, brandEn: 'NIKE RISE SEOUL', brandKo: 'M2F 나이키 서울 플래그십', action: 'mallShop', accentMat: m.darkOak, productColor: 0xd9483b },
-        { x: -38.5, z: 5.92, w: 7.6, d: 3.6, rotY: 0, brandEn: 'ADER ERROR', brandKo: 'M2F 아더에러 컨템포러리', action: 'mallShop', accentMat: m.steel, productColor: 0x3b6fd9 },
-        { x: -36.5, z: 33.98, w: 8.6, d: 3.8, rotY: Math.PI, brandEn: 'OLIVE YOUNG LUXE', brandKo: 'M2F 프리미엄 뷰티 라운지', action: 'mallShop', accentMat: m.champagne, productColor: 0x73c97b },
+        { x: -15.92, z: 16.5, w: 7.2, d: 3.4, rotY: -Math.PI / 2, brandEn: 'GENTLE MONSTER', brandKo: 'M2F 젠틀몬스터 아트 쇼룸', theme: 'eyewear', action: 'mallShop', accentMat: m.charcoal, productColor: 0xe69f54 },
+        { x: -15.92, z: 25.0, w: 6.4, d: 3.4, rotY: -Math.PI / 2, brandEn: 'NIKE RISE SEOUL', brandKo: 'M2F 나이키 서울 플래그십', theme: 'sneakers', action: 'mallShop', accentMat: m.darkOak, productColor: 0xd9483b },
+        { x: -38.5, z: 5.92, w: 7.6, d: 3.6, rotY: 0, brandEn: 'ADER ERROR', brandKo: 'M2F 아더에러 컨템포러리', theme: 'streetwear', action: 'mallShop', accentMat: m.steel, productColor: 0x3b6fd9 },
+        { x: -36.5, z: 33.98, w: 8.6, d: 3.8, rotY: Math.PI, brandEn: 'OLIVE YOUNG LUXE', brandKo: 'M2F 프리미엄 뷰티 라운지', theme: 'beauty', action: 'mallShop', accentMat: m.champagne, productColor: 0x73c97b },
       ],
       9: [
-        { x: -15.92, z: 15.5, w: 7.2, d: 3.4, rotY: -Math.PI / 2, brandEn: 'APPLE GRAND ATRIUM', brandKo: 'M3F 애플 플래그십 스토어', action: 'mallShop', accentMat: m.warmWood, productColor: 0xc2ccd6 },
-        { x: -15.92, z: 25.2, w: 6.4, d: 3.4, rotY: -Math.PI / 2, brandEn: 'GALAXY AI STUDIO', brandKo: 'M3F 삼성 갤럭시 스튜디오', action: 'mallShop', accentMat: m.charcoal, productColor: 0x4fb8ff },
-        { x: -48.08, z: 20.0, w: 8.4, d: 3.6, rotY: Math.PI / 2, brandEn: 'SONY PLAYSTATION', brandKo: 'M3F 소니 & 플레이스테이션 존', action: 'mallShop', accentMat: m.charcoal, productColor: 0x5c7cfa },
-        { x: -36.5, z: 33.98, w: 8.6, d: 3.8, rotY: Math.PI, brandEn: 'LEGO & ART TOY', brandKo: 'M3F 레고 브랜드 스토어', action: 'mallShop', accentMat: m.vermilion, productColor: 0xf2c94c },
+        { x: -15.92, z: 15.5, w: 7.2, d: 3.4, rotY: -Math.PI / 2, brandEn: 'APPLE GRAND ATRIUM', brandKo: 'M3F 애플 플래그십 스토어', theme: 'apple', action: 'mallShop', accentMat: m.warmWood, productColor: 0xc2ccd6 },
+        { x: -15.92, z: 25.2, w: 6.4, d: 3.4, rotY: -Math.PI / 2, brandEn: 'GALAXY AI STUDIO', brandKo: 'M3F 삼성 갤럭시 스튜디오', theme: 'galaxy', action: 'mallShop', accentMat: m.charcoal, productColor: 0x4fb8ff },
+        { x: -48.08, z: 20.0, w: 8.4, d: 3.6, rotY: Math.PI / 2, brandEn: 'SONY PLAYSTATION', brandKo: 'M3F 소니 & 플레이스테이션 존', theme: 'playstation', action: 'mallShop', accentMat: m.charcoal, productColor: 0x5c7cfa },
+        { x: -36.5, z: 33.98, w: 8.6, d: 3.8, rotY: Math.PI, brandEn: 'LEGO & ART TOY', brandKo: 'M3F 레고 브랜드 스토어', theme: 'lego', action: 'mallShop', accentMat: m.vermilion, productColor: 0xf2c94c },
       ],
       11: [
-        { x: -15.92, z: 15.5, w: 7.2, d: 3.4, rotY: -Math.PI / 2, brandEn: 'GORDON RAMSAY BURGER', brandKo: 'M4F 고든램지 시그니처 다이닝', action: 'mallFood', accentMat: m.darkOak, productColor: 0xe6843c },
-        { x: -15.92, z: 25.2, w: 6.4, d: 3.4, rotY: -Math.PI / 2, brandEn: 'SUSHI SORA OMAKASE', brandKo: 'M4F 스시 소라 오마카세', action: 'mallFood', accentMat: m.warmWood, productColor: 0xf2b591 },
-        { x: -48.08, z: 20.0, w: 8.4, d: 3.6, rotY: Math.PI / 2, brandEn: 'OSTERIA TRUFFLE', brandKo: 'M4F 오스테리아 이탈리안', action: 'mallFood', accentMat: m.champagne, productColor: 0xc44b4b },
-        { x: -36.5, z: 33.98, w: 8.6, d: 3.8, rotY: Math.PI, brandEn: 'KYOTO MATCHA LAB', brandKo: 'M4F 교토 말차 디저트 랩', action: 'mallFood', accentMat: m.leaf, productColor: 0x62b56c },
+        { x: -15.92, z: 15.5, w: 7.2, d: 3.4, rotY: -Math.PI / 2, brandEn: 'GORDON RAMSAY BURGER', brandKo: 'M4F 고든램지 시그니처 다이닝', theme: 'burger', action: 'mallFood', accentMat: m.darkOak, productColor: 0xe6843c },
+        { x: -15.92, z: 25.2, w: 6.4, d: 3.4, rotY: -Math.PI / 2, brandEn: 'SUSHI SORA OMAKASE', brandKo: 'M4F 스시 소라 오마카세', theme: 'sushi', action: 'mallFood', accentMat: m.warmWood, productColor: 0xf2b591 },
+        { x: -48.08, z: 20.0, w: 8.4, d: 3.6, rotY: Math.PI / 2, brandEn: 'OSTERIA TRUFFLE', brandKo: 'M4F 오스테리아 이탈리안', theme: 'italian', action: 'mallFood', accentMat: m.champagne, productColor: 0xc44b4b },
+        { x: -36.5, z: 33.98, w: 8.6, d: 3.8, rotY: Math.PI, brandEn: 'KYOTO MATCHA LAB', brandKo: 'M4F 교토 말차 디저트 랩', theme: 'matcha', action: 'mallFood', accentMat: m.leaf, productColor: 0x62b56c },
       ],
     };
     for (const storeSpec of storesByFloor[f] || []) {
@@ -1393,6 +1387,7 @@ export class MallScene {
       rotY: 0,
       brandEn: 'GRAND CINEMA TICKETS',
       brandKo: 'M5F 시네마 티켓팅 라운지',
+      theme: 'cinemaTickets',
       action: 'mallCinemaTicket',
       accentMat: m.charcoal,
       productColor: 0xf4c45c,
@@ -1451,6 +1446,7 @@ export class MallScene {
       rotY: 0,
       brandEn: 'GOURMET POPCORN BAR',
       brandKo: 'M5F 카라멜 팝콘 & 나초 매점',
+      theme: 'popcornBar',
       action: 'mallCinemaSnack',
       accentMat: m.vermilion,
       productColor: 0xffe075,

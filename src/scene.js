@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -14,11 +15,18 @@ import { GuestRoomView } from './guest-room-view.js';
 import { HotelScene } from './hotel-scene.js';
 import { EXECUTIVE_LOUNGE_FLOORS } from './hotel-world.js';
 import { NPCView } from './npc-view.js';
+import { RemotePlayersView } from './remote-players-view.js';
 import { batchStaticMeshes } from './render-optimization.js';
 import { RooftopPoolView } from './rooftop-pool-view.js';
 import { ServiceRobotView } from './service-robot-view.js';
 import { StairwellView } from './stairwell-view.js';
 import { AutomaticDoorSystem } from './automatic-doors.js';
+import {
+  computeEffectivePixelRatio,
+  detectDefaultQuality,
+  getQualityPreset,
+  QUALITY_ORDER,
+} from './graphics-quality.js';
 import { MallScene } from './mall-scene.js';
 
 export const TIME_OF_DAY_MODES = [
@@ -119,10 +127,11 @@ export class LiftScene {
     this.lastFloor = -1;
     this.timeOfDayIndex = 0;
     this.weatherIndex = 0;
-    this.postProcessingEnabled = false;
+    this.qualityPreset = getQualityPreset(detectDefaultQuality());
+    this.postProcessingEnabled = Boolean(this.qualityPreset.postProcessing);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(44, 1, 0.1, 220);
+    this.camera = new THREE.PerspectiveCamera(44, 1, 0.1, this.qualityPreset.cameraFar);
     this.scene.add(this.camera);
 
     this.renderer = new THREE.WebGLRenderer({
@@ -131,7 +140,9 @@ export class LiftScene {
       alpha: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.15));
+    this.renderer.setPixelRatio(
+      Math.min(typeof devicePixelRatio !== 'undefined' ? devicePixelRatio : 1, this.qualityPreset.maxPixelRatio)
+    );
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.82;
     this.renderer.setClearColor(0x111b23, 0);
@@ -149,7 +160,7 @@ export class LiftScene {
     this.scene.environment = pmrem.fromScene(env, 0.04).texture;
     env.dispose();
     pmrem.dispose();
-    this.scene.environmentIntensity = 0.55;
+    this.scene.environmentIntensity = this.qualityPreset.environmentIntensity;
 
     this.hemiLight = new THREE.HemisphereLight(0xd2e0eb, 0x2a3136, 0.78);
     this.scene.add(this.hemiLight);
@@ -453,7 +464,7 @@ export class LiftScene {
   }
 
   updateWeatherParticles(time = 0) {
-    if (!this.weatherPoints || !this.weatherPoints.visible) return;
+    if (!this.weatherPoints || !this.weatherPoints.visible || !(this.qualityPreset?.weatherParticles ?? true)) return;
     const mode = this.weather;
     const fallOffset = (time * mode.fallSpeed) % 18;
     const sway = Math.sin(time * 0.85) * (mode.swayAmp * 0.35);
@@ -498,7 +509,12 @@ export class LiftScene {
   resize() {
     const r = this.canvas.parentElement.getBoundingClientRect();
     if (!r.width || !r.height) return;
-    const pr = Math.min(devicePixelRatio, 1.15, Math.sqrt(1550000 / (r.width * r.height)));
+    const pr = computeEffectivePixelRatio({
+      devicePixelRatio: typeof devicePixelRatio !== 'undefined' ? devicePixelRatio : 1,
+      width: r.width,
+      height: r.height,
+      preset: this.qualityPreset,
+    });
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(r.width, r.height, false);
     if (this.composer && this.postProcessingEnabled) {
@@ -510,7 +526,9 @@ export class LiftScene {
   }
 
   async load() {
-    const gltf = await new GLTFLoader().loadAsync('./assets/elevator.glb', (e) => {
+    const loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder);
+    const gltf = await loader.loadAsync('./assets/elevator.glb', (e) => {
       if (e.total) {
         document.querySelector('#loading-detail').textContent = `모델 연결 ${Math.round((e.loaded / e.total) * 100)}%`;
       }
@@ -808,7 +826,20 @@ export class LiftScene {
     if (this.game?.stairs) this.stairwellView = new StairwellView(this.scene, this.game.stairs, this.pickables);
     if (this.game?.npcs) this.npcView = new NPCView(this.scene, this.game.npcs, this.pickables);
     if (this.game?.robot) this.robotView = new ServiceRobotView(this.scene, this.game.robot, this.pickables);
+    this.remotePlayersView = new RemotePlayersView(this.scene);
     this.automaticDoors = new AutomaticDoorSystem(this.scene, this.sfx, this.pickables);
+  }
+
+  setRemotePlayers(playersMap) {
+    this.remotePlayersView?.setPlayers(playersMap);
+  }
+
+  showRemoteBubble(sessionId, opts) {
+    return this.remotePlayersView?.showBubble?.(sessionId, opts) ?? false;
+  }
+
+  triggerRemoteEmote(sessionId, emoteId) {
+    return this.remotePlayersView?.triggerEmote?.(sessionId, emoteId) ?? false;
   }
 
   makeDisplay() {
@@ -1348,6 +1379,37 @@ export class LiftScene {
     return this.setWeather((this.weatherIndex ?? 0) + 1, c);
   }
 
+  get quality() {
+    return this.qualityPreset || getQualityPreset('medium');
+  }
+
+  setGraphicsQuality(id, c = null) {
+    const preset = getQualityPreset(id);
+    this.qualityPreset = preset;
+    this.postProcessingEnabled = Boolean(preset.postProcessing);
+    if (this.camera) {
+      this.camera.far = preset.cameraFar;
+      this.camera.updateProjectionMatrix?.();
+    }
+    if (this.scene) {
+      this.scene.environmentIntensity = preset.environmentIntensity;
+    }
+    if (this.renderer && this.canvas?.parentElement) {
+      this.resize();
+    } else if (this.renderer) {
+      const dpr = typeof devicePixelRatio !== 'undefined' ? devicePixelRatio : 1;
+      this.renderer.setPixelRatio(Math.min(dpr, preset.maxPixelRatio));
+    }
+    if (this.ready) this.applyVisibility(c);
+    return preset;
+  }
+
+  cycleGraphicsQuality(c = null) {
+    const currentIdx = QUALITY_ORDER.indexOf(this.quality.id);
+    const nextId = QUALITY_ORDER[(currentIdx + 1) % QUALITY_ORDER.length];
+    return this.setGraphicsQuality(nextId, c);
+  }
+
   applyVisibility(c) {
     if (!this.ready) return;
     const floor = this.game?.active ? this.game.player.floor : (c?.floor ?? 5);
@@ -1370,13 +1432,14 @@ export class LiftScene {
         ? new THREE.Color(tod.sky)
         : null;
     if (this.weatherPoints) {
-      this.weatherPoints.visible =
+      const showWeather =
         v === 'exterior' ||
         v === 'shaft' ||
         (v === 'game' &&
           (floor === 14 ||
             (floor === 13 && (this.game?.player?.x ?? 0) <= -14) ||
             (this.weather.id !== 'clear' && (floor === 5 || floor === 7))));
+      this.weatherPoints.visible = Boolean(this.qualityPreset?.weatherParticles ?? true) && showWeather;
     }
     this.scene.fog = v === 'exterior' ? new THREE.Fog(tod.sky, 90, 190) : null;
     if (this.gameRoom) {
@@ -1462,6 +1525,7 @@ export class LiftScene {
     }
     this.npcView?.update(c.time, visibleFloor, this.view);
     this.robotView?.update(c.time, visibleFloor, this.view);
+    this.remotePlayersView?.update(simDt, c.time, visibleFloor, this.view, c, mc, mcB);
     this.automaticDoors?.update(simDt, this.game?.player, this.game?.npcs?.npcs);
 
     const y = c.position - 17.5;

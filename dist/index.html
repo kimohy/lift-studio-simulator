@@ -31,6 +31,7 @@
     <div class="top-actions">
       <button id="start-hotel-exp" type="button" class="exp-switch-btn active" aria-pressed="true">🏨 호텔 체험</button>
       <button id="start-mall-exp" type="button" class="exp-switch-btn" aria-pressed="false">🛍️ 몰 체험</button>
+      <button id="mp-toggle-btn" type="button" class="quiet mp-toggle-btn" aria-haspopup="dialog" title="최대 10명 격리 멀티세션 로비 열기">🌐 멀티세션</button>
       <button id="toggle-backend" type="button" class="quiet" aria-pressed="false" title="관찰 모드 및 엘리베이터 시뮬레이터 제어반 열기/닫기">🎛️ 시뮬레이터</button>
       <button id="topbar-guide" class="quiet simulator-backend" hidden>투어 가이드</button>
       <button id="time-of-day" class="quiet simulator-backend" hidden title="호텔·몰 시간대 조명 전환 (주간/노을/야경)">☀️ 주간</button>
@@ -138,6 +139,9 @@
                 </div>
               </article>
             </div>
+            <div class="welcome-mp-bar">
+              <button id="welcome-mp-btn" type="button" class="welcome-mp-btn">🌐 멀티세션 입장 (최대 10명 · 공개/비공개 방)</button>
+            </div>
           </div>
         </div>
 
@@ -148,6 +152,13 @@
             <small id="game-lift-state">엘리베이터 1층 · 대기</small>
             <small id="vip-tier-badge" class="vip-tier-badge">✨ CLASSIC · 0 PTS · ⚡85%</small>
             <small id="vip-quest-tracker" class="vip-quest-tracker">🎯 미션 (0/6): 웰컴 투 그랜드 호텔</small>
+            <div id="mp-status-pill" class="mp-status-pill" hidden>
+              <span id="mp-status-text">🟢 1/10 · 투숙객</span>
+              <button id="mp-code-chip" type="button" class="mp-code-chip" hidden title="클릭해 초대 코드 복사">CODE</button>
+              <button id="mp-comm-toggle-btn" type="button" class="mp-mini-btn comm" title="정형 대화 및 이모트 열기/닫기 (T)">💬 대화</button>
+              <button id="mp-avatar-open-btn" type="button" class="mp-mini-btn" title="아바타 변경">아바타</button>
+              <button id="mp-leave-btn" type="button" class="mp-mini-btn danger">나가기</button>
+            </div>
           </div>
 
           <div class="game-tools">
@@ -157,6 +168,7 @@
             <button id="floor-directory-button" title="전 층별 안내도 & 빠른 이동 (M / F)">층별 안내도 (M)</button>
             <button id="game-time-of-day" title="시간대 분위기 전환">☀️ 주간</button>
             <button id="game-weather" title="날씨 & 스카이 파티클 전환">✨ 맑음</button>
+            <button id="game-quality" type="button" title="그래픽 화질 전환 (저화질/표준/고화질)">✨ 표준</button>
             <button id="keycard-button" hidden>키카드 · 301</button>
             <button id="game-fullscreen" aria-pressed="false">전체화면</button>
             <button id="game-lock">마우스 고정</button>
@@ -189,8 +201,19 @@
             <span><kbd>WASD</kbd> 이동</span>
             <span><kbd>Shift</kbd> 달리기</span>
             <span><kbd>E</kbd>/클릭 상호작용</span>
+            <span><kbd>T</kbd> 대화·이모트</span>
             <span><kbd>G</kbd>/<kbd>Tab</kbd> 가이드</span>
             <span><kbd>M</kbd> 층별안내</span>
+          </div>
+
+          <div id="mp-comm-drawer" class="mp-comm-drawer" hidden aria-label="정형 대화 및 이모트">
+            <div class="mp-comm-head">
+              <div id="mp-comm-tabs" class="mp-comm-tabs" role="tablist"></div>
+              <button id="mp-comm-close" type="button" class="mp-mini-btn" aria-label="대화 패널 닫기">✕</button>
+            </div>
+            <div id="mp-comm-grid" class="mp-comm-grid"></div>
+            <div id="mp-comm-cooldown" class="mp-comm-cooldown" hidden>2초 간격으로 전송할 수 있습니다.</div>
+            <ul id="mp-feed-list" class="mp-feed-list" aria-live="polite"></ul>
           </div>
         </div>
 
@@ -428,6 +451,49 @@
     </div>
     <p class="floor-directory-subtitle">호텔 전 층의 편의시설과 승강기 위치, 현재 내 위치를 확인하고 원하는 층으로 빠르게 이동하세요.</p>
     <div id="floor-directory-list" class="floor-directory-list"></div>
+  </dialog>
+
+  <dialog id="mp-dialog" class="mp-dialog" aria-labelledby="mp-dialog-title">
+    <div class="mp-dialog-header">
+      <div>
+        <span class="eyebrow">ISOLATED MULTIPLAYER · MAX 10</span>
+        <h2 id="mp-dialog-title">🌐 멀티세션 입장 로비</h2>
+      </div>
+      <button id="mp-dialog-close" type="button" class="quiet" aria-label="멀티세션 로비 닫기">닫기</button>
+    </div>
+    <p class="mp-dialog-subtitle">세션당 최대 10명이 함께 호텔·몰을 체험합니다. 닉네임은 안전한 조합으로 자동 배정되며, 아바타 스타일만 선택할 수 있습니다.</p>
+
+    <div class="mp-section">
+      <div class="mp-section-head">
+        <strong>아바타 프리셋 선택 (8종)</strong>
+        <small id="mp-selected-avatar-label">네이비 수트</small>
+      </div>
+      <div id="mp-avatar-grid" class="mp-avatar-grid" role="radiogroup" aria-label="아바타 프리셋"></div>
+    </div>
+
+    <div id="mp-join-panel" class="mp-section">
+      <div class="mp-action-row">
+        <button id="mp-quick-join-btn" type="button" class="mp-primary-btn">⚡ 빠른 입장 (공개 세션 · 최대 10명)</button>
+        <button id="mp-create-private-btn" type="button" class="mp-secondary-btn">🔒 비공개 방 만들기 (초대 코드)</button>
+      </div>
+      <div class="mp-code-row">
+        <input id="mp-code-input" type="text" maxlength="6" placeholder="6자리 초대 코드 (예: A7K9PQ)" autocomplete="off" aria-label="비공개 방 초대 코드">
+        <button id="mp-join-code-btn" type="button" class="mp-secondary-btn">🔑 코드 입장</button>
+      </div>
+    </div>
+
+    <div id="mp-active-panel" class="mp-active-panel" hidden>
+      <div class="mp-active-meta">
+        <strong id="mp-active-summary">현재 세션 접속 중</strong>
+      </div>
+      <ul id="mp-player-list" class="mp-player-list" aria-label="참여자 목록 및 뮤트·신고"></ul>
+      <div class="mp-active-actions">
+        <button id="mp-copy-code-btn" type="button" class="mp-secondary-btn" hidden>📋 초대 코드 복사</button>
+        <button id="mp-modal-leave-btn" type="button" class="mp-danger-btn">🚪 세션 나가기 (오프라인 전환)</button>
+      </div>
+    </div>
+
+    <div id="mp-dialog-status" class="mp-dialog-status" role="status" aria-live="polite" hidden></div>
   </dialog>
 
   <script type="module" src="./app.js?v=2.1.0"></script>

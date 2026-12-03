@@ -4,3 +4,4 @@ node_modules/
 .sites-runtime/
 test-results/
 blender-output/
+data/

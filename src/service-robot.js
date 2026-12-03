@@ -50,6 +50,7 @@ export class ServiceRobot {
     this.waypoints = [];
     this.orderState = 'none';
     this.orderItem = null;
+    this.orderOwnerId = null;
     this.foodDelivered = false;
     this.menuIndex = 0;
     this.carryingOrder = false;
@@ -101,7 +102,7 @@ export class ServiceRobot {
     return `1층 ${this.activityName || '로비 순회 서빙 중'}`;
   }
 
-  orderRoomService() {
+  orderRoomService(ownerId = null) {
     if (this.room?.foodItem) {
       return {
         ok: false,
@@ -118,6 +119,7 @@ export class ServiceRobot {
     const item = ROOM_SERVICE_MENU[this.menuIndex % ROOM_SERVICE_MENU.length];
     this.menuIndex++;
     this.orderItem = item;
+    this.orderOwnerId = typeof ownerId === 'string' && ownerId.length > 0 ? ownerId : null;
     this.foodDelivered = false;
     this.carryingOrder = true;
     this.speed = 2.15;
@@ -494,6 +496,7 @@ export class ServiceRobot {
           this.y = 0;
           this.orderState = 'none';
           this.orderItem = null;
+          this.orderOwnerId = null;
           this.foodDelivered = false;
           this.carryingOrder = false;
           this.transitTimer = 0;
@@ -504,5 +507,63 @@ export class ServiceRobot {
     }
 
     controller.setObstruction(this.blocksDoor(controller), 'robot');
+  }
+
+  /** Serialize mutable robot delivery/patrol state into a JSON-safe plain object. */
+  serialize() {
+    return {
+      floor: this.floor,
+      zone: this.zone,
+      x: this.x,
+      z: this.z,
+      y: this.y,
+      yaw: this.yaw,
+      speed: this.speed,
+      moving: this.moving,
+      wheelPhase: this.wheelPhase,
+      patrolIndex: this.patrolIndex,
+      waitTimer: this.waitTimer,
+      transitTimer: this.transitTimer,
+      waypoints: Array.isArray(this.waypoints)
+        ? this.waypoints.map((w) => ({ x: w.x, z: w.z, ...(typeof w.yaw === 'number' ? { yaw: w.yaw } : {}) }))
+        : [],
+      orderState: this.orderState,
+      orderItem: this.orderItem,
+      orderOwnerId: this.orderOwnerId,
+      foodDelivered: this.foodDelivered,
+      menuIndex: this.menuIndex,
+      carryingOrder: this.carryingOrder,
+      happyUntil: this.happyUntil,
+      activityName: this.activityName ?? '',
+    };
+  }
+
+  /** Restore mutable robot state from serialize(). */
+  restore(data) {
+    if (!data || typeof data !== 'object') return false;
+    if (Number.isInteger(data.floor)) this.floor = data.floor;
+    if (typeof data.zone === 'string') this.zone = data.zone;
+    if (Number.isFinite(data.x)) this.x = data.x;
+    if (Number.isFinite(data.z)) this.z = data.z;
+    if (Number.isFinite(data.y)) this.y = data.y;
+    if (Number.isFinite(data.yaw)) this.yaw = data.yaw;
+    if (Number.isFinite(data.speed)) this.speed = data.speed;
+    this.moving = Boolean(data.moving);
+    if (Number.isFinite(data.wheelPhase)) this.wheelPhase = data.wheelPhase;
+    if (Number.isInteger(data.patrolIndex)) this.patrolIndex = data.patrolIndex;
+    if (Number.isFinite(data.waitTimer)) this.waitTimer = data.waitTimer;
+    if (Number.isFinite(data.transitTimer)) this.transitTimer = data.transitTimer;
+    this.waypoints = Array.isArray(data.waypoints)
+      ? data.waypoints.map((w) => ({ x: w.x, z: w.z, ...(typeof w.yaw === 'number' ? { yaw: w.yaw } : {}) }))
+      : [];
+    if (typeof data.orderState === 'string') this.orderState = data.orderState;
+    this.orderItem = typeof data.orderItem === 'string' ? data.orderItem : null;
+    this.orderOwnerId = typeof data.orderOwnerId === 'string' ? data.orderOwnerId : null;
+    this.foodDelivered = Boolean(data.foodDelivered);
+    if (Number.isInteger(data.menuIndex)) this.menuIndex = data.menuIndex;
+    this.carryingOrder = Boolean(data.carryingOrder);
+    if (Number.isFinite(data.happyUntil)) this.happyUntil = data.happyUntil;
+    if (typeof data.activityName === 'string') this.activityName = data.activityName;
+    return true;
   }
 }

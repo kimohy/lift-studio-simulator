@@ -1,0 +1,15 @@
+node_modules/
+.git/
+.github/
+data/
+tests/
+blender/
+blender-output/
+outputs/
+test-results/
+docs/
+k8s/
+.env*
+*.log
+Start_Simulator.cmd
+사용안내.txt

@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: lift-studio-data
+  namespace: lift-studio
+spec:
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 2Gi

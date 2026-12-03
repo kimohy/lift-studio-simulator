@@ -1,0 +1,6 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: lift-studio
+  labels:
+    app.kubernetes.io/name: lift-studio

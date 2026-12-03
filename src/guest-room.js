@@ -471,4 +471,56 @@ export class GuestRoom {
   canExit(x, z, p) {
     return within(x, ...ROOM.entry) && within(z, 1.4, 3.42) && p.z <= 3.6;
   }
+
+  /** Serialize primitive guest room state into a JSON-safe plain object. */
+  toJSON() {
+    return {
+      open: this.open,
+      target: this.target,
+      tvIndex: this.tvIndex,
+      lightIndex: this.lightIndex,
+      curtainOpen: this.curtainOpen,
+      curtainTarget: this.curtainTarget,
+      showerOn: this.showerOn,
+      foodItem: this.foodItem,
+      coffeeIndex: this.coffeeIndex,
+      coffeeBrewed: this.coffeeBrewed,
+      minibarOpen: this.minibarOpen,
+      minibarTarget: this.minibarTarget,
+      minibarIndex: this.minibarIndex,
+      safeOpen: this.safeOpen,
+      safeTarget: this.safeTarget,
+      acIndex: this.acIndex,
+      audioIndex: this.audioIndex,
+      wearingRobe: this.wearingRobe,
+      mirrorLit: this.mirrorLit,
+      toiletFlushing: this.toiletFlushing,
+      phoneIndex: this.phoneIndex,
+      diffuserIndex: this.diffuserIndex,
+      suitcaseOpen: this.suitcaseOpen,
+      suitcaseTarget: this.suitcaseTarget,
+      privacyIndex: this.privacyIndex,
+      workLaptopOn: this.workLaptopOn,
+    };
+  }
+
+  /** Restore primitive guest room state safely from plain JSON. */
+  loadJSON(data) {
+    this.reset();
+    if (!data || typeof data !== 'object') return false;
+    const nums = ['open', 'target', 'curtainOpen', 'curtainTarget', 'minibarOpen', 'minibarTarget', 'safeOpen', 'safeTarget', 'toiletFlushing', 'suitcaseOpen', 'suitcaseTarget'];
+    for (const k of nums) {
+      if (Number.isFinite(data[k])) this[k] = data[k];
+    }
+    const ints = ['tvIndex', 'lightIndex', 'coffeeIndex', 'minibarIndex', 'acIndex', 'audioIndex', 'phoneIndex', 'diffuserIndex', 'privacyIndex'];
+    for (const k of ints) {
+      if (Number.isInteger(data[k]) && data[k] >= 0) this[k] = data[k];
+    }
+    const bools = ['showerOn', 'coffeeBrewed', 'wearingRobe', 'mirrorLit', 'workLaptopOn'];
+    for (const k of bools) {
+      if (typeof data[k] === 'boolean') this[k] = data[k];
+    }
+    if (typeof data.foodItem === 'string') this.foodItem = data.foodItem;
+    return true;
+  }
 }

@@ -515,7 +515,7 @@ export class HotelNPCSystem {
     }
   }
 
-  stepAlongWaypoints(npc, dt, player = null) {
+  stepAlongWaypoints(npc, dt, players = null) {
     if (!npc.waypoints.length) {
       npc.moving = false;
       return true;
@@ -537,13 +537,13 @@ export class HotelNPCSystem {
       return false;
     }
 
-    // Polite yield when player is directly in front of a roaming NPC outside the doorway
+    // Polite yield when any player is directly in front of a roaming NPC outside the doorway
+    const playerList = Array.isArray(players) ? players : players ? [players] : [];
     if (
-      player &&
       npc.state === 'roaming' &&
-      player.floor === npc.floor &&
-      player.zone === npc.zone &&
-      Math.hypot(player.x - npc.x, player.z - npc.z) < 0.72
+      playerList.some(
+        (p) => p && p.floor === npc.floor && p.zone === npc.zone && Math.hypot(p.x - npc.x, p.z - npc.z) < 0.72
+      )
     ) {
       npc.moving = false;
       return false;
@@ -567,9 +567,10 @@ export class HotelNPCSystem {
     return false;
   }
 
-  update(dt, controller, player = null) {
+  update(dt, controller, players = null) {
     if (!controller || controller.paused || !Number.isFinite(dt) || dt <= 0) return;
     const clampedDt = Math.min(dt, 0.2);
+    const playerList = Array.isArray(players) ? players : players ? [players] : [];
 
     for (const npc of this.npcs) {
       if (npc.tripCooldown > 0) {
@@ -580,8 +581,18 @@ export class HotelNPCSystem {
         npc.talkPauseTimer = Math.max(0, npc.talkPauseTimer - clampedDt);
         if (npc.state === 'roaming' || npc.state === 'idle_activity') {
           npc.moving = false;
-          if (player && player.floor === npc.floor) {
-            npc.yaw = Math.atan2(-(player.x - npc.x), -(player.z - npc.z));
+          let nearest = null;
+          let bestDist = Infinity;
+          for (const p of playerList) {
+            if (!p || p.floor !== npc.floor) continue;
+            const d = Math.hypot(p.x - npc.x, p.z - npc.z);
+            if (d < bestDist) {
+              bestDist = d;
+              nearest = p;
+            }
+          }
+          if (nearest) {
+            npc.yaw = Math.atan2(-(nearest.x - npc.x), -(nearest.z - npc.z));
           }
           controller.setObstruction(false, `npc-${npc.id}`);
           continue;
@@ -591,7 +602,7 @@ export class HotelNPCSystem {
       if (npc.state === 'roaming') {
         npc.zone = 'lobby';
         npc.y = (npc.floor - 5) * PITCH;
-        const done = this.stepAlongWaypoints(npc, clampedDt, player);
+        const done = this.stepAlongWaypoints(npc, clampedDt, playerList);
         if (done) {
           npc.state = 'idle_activity';
           npc.waitTimer = npc.floor === 5 ? 4.0 + this.random() * 6.0 : 3.0 + this.random() * 4.0;
@@ -607,7 +618,7 @@ export class HotelNPCSystem {
       } else if (npc.state === 'walking_to_lift') {
         npc.zone = 'lobby';
         npc.y = (npc.floor - 5) * PITCH;
-        const done = this.stepAlongWaypoints(npc, clampedDt, player);
+        const done = this.stepAlongWaypoints(npc, clampedDt, playerList);
         if (done) {
           npc.state = 'waiting_for_lift';
           npc.yaw = 0;
@@ -808,5 +819,88 @@ export class HotelNPCSystem {
     const line = npc.greetings[npc.dialogueIndex % npc.greetings.length];
     npc.dialogueIndex++;
     return `${npc.name}: "${line}"`;
+  }
+
+  /** Serialize RNG seed and mutable NPC state into a JSON-safe plain object. */
+  serialize() {
+    return {
+      seed: this.seed >>> 0,
+      npcs: this.npcs.map((n) => ({
+        id: n.id,
+        floor: n.floor,
+        zone: n.zone,
+        x: n.x,
+        z: n.z,
+        y: n.y,
+        yaw: n.yaw,
+        speed: n.speed,
+        state: n.state,
+        activityName: n.activityName,
+        waypoints: Array.isArray(n.waypoints)
+          ? n.waypoints.map((w) => ({ x: w.x, z: w.z, ...(typeof w.yaw === 'number' ? { yaw: w.yaw } : {}) }))
+          : [],
+        waitTimer: n.waitTimer,
+        roamCount: n.roamCount,
+        tripCooldown: n.tripCooldown,
+        transitTimer: n.transitTimer,
+        targetFloor: n.targetFloor,
+        waitSlot: n.waitSlot ? { x: n.waitSlot.x, z: n.waitSlot.z } : null,
+        cabinSlot: n.cabinSlot ? { x: n.cabinSlot.x, z: n.cabinSlot.z } : null,
+        cabinSlotIndex: n.cabinSlotIndex ?? null,
+        moving: n.moving,
+        walkPhase: n.walkPhase,
+        waveStart: n.waveStart,
+        waveUntil: n.waveUntil,
+        talkPauseTimer: n.talkPauseTimer,
+        dialogueIndex: n.dialogueIndex,
+      })),
+    };
+  }
+
+  /** Restore RNG seed and mutable NPC state from serialize(). */
+  restore(data) {
+    if (!data || typeof data !== 'object') return false;
+    if (Number.isFinite(data.seed)) this.seed = data.seed >>> 0;
+    if (Array.isArray(data.npcs)) {
+      const byId = new Map(data.npcs.filter((x) => x && x.id).map((x) => [x.id, x]));
+      for (let i = 0; i < this.npcs.length; i++) {
+        const npc = this.npcs[i];
+        const src = byId.get(npc.id) ?? data.npcs[i];
+        if (!src || typeof src !== 'object') continue;
+        if (Number.isInteger(src.floor)) npc.floor = src.floor;
+        if (typeof src.zone === 'string') npc.zone = src.zone;
+        if (Number.isFinite(src.x)) npc.x = src.x;
+        if (Number.isFinite(src.z)) npc.z = src.z;
+        if (Number.isFinite(src.y)) npc.y = src.y;
+        if (Number.isFinite(src.yaw)) npc.yaw = src.yaw;
+        if (Number.isFinite(src.speed)) npc.speed = src.speed;
+        if (typeof src.state === 'string') npc.state = src.state;
+        if (typeof src.activityName === 'string') npc.activityName = src.activityName;
+        npc.waypoints = Array.isArray(src.waypoints)
+          ? src.waypoints.map((w) => ({ x: w.x, z: w.z, ...(typeof w.yaw === 'number' ? { yaw: w.yaw } : {}) }))
+          : [];
+        if (Number.isFinite(src.waitTimer)) npc.waitTimer = src.waitTimer;
+        if (Number.isFinite(src.roamCount)) npc.roamCount = src.roamCount;
+        if (Number.isFinite(src.tripCooldown)) npc.tripCooldown = src.tripCooldown;
+        if (Number.isFinite(src.transitTimer)) npc.transitTimer = src.transitTimer;
+        if (Number.isInteger(src.targetFloor)) npc.targetFloor = src.targetFloor;
+        if (src.waitSlot && typeof src.waitSlot === 'object') {
+          npc.waitSlot = { x: src.waitSlot.x, z: src.waitSlot.z };
+        }
+        if (src.cabinSlot && typeof src.cabinSlot === 'object') {
+          npc.cabinSlot = { x: src.cabinSlot.x, z: src.cabinSlot.z };
+        }
+        if (src.cabinSlotIndex === null || Number.isInteger(src.cabinSlotIndex)) {
+          npc.cabinSlotIndex = src.cabinSlotIndex ?? undefined;
+        }
+        npc.moving = Boolean(src.moving);
+        if (Number.isFinite(src.walkPhase)) npc.walkPhase = src.walkPhase;
+        if (Number.isFinite(src.waveStart)) npc.waveStart = src.waveStart;
+        if (Number.isFinite(src.waveUntil)) npc.waveUntil = src.waveUntil;
+        if (Number.isFinite(src.talkPauseTimer)) npc.talkPauseTimer = src.talkPauseTimer;
+        if (Number.isInteger(src.dialogueIndex)) npc.dialogueIndex = src.dialogueIndex;
+      }
+    }
+    return true;
   }
 }

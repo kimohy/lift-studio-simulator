@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lift-studio
+  namespace: lift-studio
+  labels:
+    app.kubernetes.io/name: lift-studio
+spec:
+  # SQLite (ReadWriteOnce PVC) 잠금 충돌 방지 및 Colyseus 인메모리 룸/초대 코드 일관성을 위해
+  # 단일 레플리카 + Recreate 전략을 사용합니다.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: lift-studio
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: lift-studio
+    spec:
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: lift-studio
+          image: ghcr.io/kimohy/lift-studio-simulator:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 4173
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: lift-studio-config
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: 1000m
+              memory: 768Mi
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: lift-studio-data

@@ -4,8 +4,16 @@ import { computeCabinLoad, FLOORS, LiftController, PITCH } from './controller.js
 import { computeElevatorAudioGain, HotelSoundEffects } from './elevator-audio.js';
 import { EmergencyAlarm } from './emergency-alarm.js';
 import { GameMode } from './game-mode.js';
+import { detectDefaultQuality } from './graphics-quality.js';
 import { MALL_LIFT_2_X } from './hotel-world.js';
+import { MultiplayerClient } from './net/multiplayer-client.js';
+import { NetCommands } from './net/net-commands.js';
+import { ProfileStore } from './profile-store.js';
 import { LiftScene } from './scene.js';
+import { AVATAR_PRESETS, normalizeAvatarPreset } from './shared/avatar-presets.js';
+import { EMOTES, PHRASES, PHRASE_CATEGORIES, REPORT_REASONS } from './shared/phrases.js';
+import { LocalCommands } from './shared/world-commands.js';
+import { WorldSim } from './shared/world-sim.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -26,8 +34,13 @@ const mallControllerB = new LiftController({
   startFloor: 9,
   allowedFloors: MALL_VALID_FLOORS,
 });
-let mallBManualUntil = 0;
-let mallBNextAmbient = 10;
+const sim = new WorldSim({ controller, mallController, mallControllerB });
+let commands = new LocalCommands(sim);
+const profileStore = new ProfileStore();
+const liftId = (ctrl) => sim.liftIdOf(ctrl) ?? 'hotel';
+let selectedAvatarPreset = profileStore.getAvatarPreset();
+let activeCommTab = 'greet';
+let commCooldownTimer = null;
 let activeLift = 'hotel';
 let lastAutoWing = 'hotel';
 const isMallCtrl = (c) => c === mallController || c === mallControllerB;
@@ -354,8 +367,7 @@ function act(action, floor, direction, data) {
   if (action === 'mallHall') {
     sfx.playButton();
     const mc = resolveMallController(data);
-    if (mc === mallControllerB) mallBManualUntil = controller.time + 45;
-    mc.callHall(floor, direction);
+    commands.send({ type: 'callHall', lift: liftId(mc), floor, dir: direction });
     const code = floor < 5 ? FLOORS[floor] : mallFloorMeta(floor).mallCode;
     const msg = `🛍️ [${mallTag(mc)}] ${code} ${direction === 1 ? '상행' : '하행'} 호출이 등록되었습니다.`;
     say(msg);
@@ -367,14 +379,14 @@ function act(action, floor, direction, data) {
     sfx.playButton();
     game?.stepInsideMallCabinIfInDoorway?.();
     const mc = resolveMallController(data);
-    if (mc === mallControllerB) mallBManualUntil = controller.time + 45;
+    const id = liftId(mc);
     let accEnabledNow = false;
     if (data?.accessible && !mc.accessibleMode) {
-      mc.toggleAccessibleMode(true);
+      commands.send({ type: 'toggleAccessibleMode', lift: id, force: true });
       sfx.playKeycard?.(true);
       accEnabledNow = true;
     }
-    const res = mc.toggleCar(floor, { allowCancel: true });
+    const res = commands.send({ type: 'toggleCar', lift: id, floor, allowCancel: true });
     const fIdx = res.floor ?? floor;
     const code = fIdx < 5 ? FLOORS[fIdx] : mallFloorMeta(fIdx).mallCode;
     const tag = mallTag(mc);
@@ -396,12 +408,12 @@ function act(action, floor, direction, data) {
   if (action === 'mallOpen') {
     sfx.playButton();
     const mc = resolveMallController(data);
-    if (mc === mallControllerB) mallBManualUntil = controller.time + 45;
+    const id = liftId(mc);
     if (data?.accessible && !mc.accessibleMode) {
-      mc.toggleAccessibleMode(true);
+      commands.send({ type: 'toggleAccessibleMode', lift: id, force: true });
       sfx.playKeycard?.(true);
     }
-    const opened = mc.openDoor();
+    const opened = commands.send({ type: 'openDoor', lift: id });
     const tag = mallTag(mc);
     const msg = opened
       ? mc.accessibleMode
@@ -418,8 +430,7 @@ function act(action, floor, direction, data) {
     sfx.playButton();
     game?.stepInsideMallCabinIfInDoorway?.();
     const mc = resolveMallController(data);
-    if (mc === mallControllerB) mallBManualUntil = controller.time + 45;
-    const closed = mc.closeDoor();
+    const closed = commands.send({ type: 'closeDoor', lift: liftId(mc) });
     const tag = mallTag(mc);
     const msg = closed
       ? `🛍️ [${tag}] 문을 닫습니다.`
@@ -435,8 +446,7 @@ function act(action, floor, direction, data) {
   if (action === 'mallAlarm') {
     sfx.playBuzzer?.();
     const mc = resolveMallController(data);
-    if (mc === mallControllerB) mallBManualUntil = controller.time + 45;
-    mc.toggleAlarm();
+    commands.send({ type: 'toggleAlarm', lift: liftId(mc) });
     emergencyAlarm.setEnabled(controller.alarm || mallController.alarm || mallControllerB.alarm);
     const tag = mallTag(mc);
     const msg = mc.alarm ? `🚨 [${tag}] 비상 경보가 울립니다.` : `🟢 [${tag}] 비상 호출을 해제했습니다.`;
@@ -448,7 +458,8 @@ function act(action, floor, direction, data) {
   }
   const targetCtrl =
     data?.targetCtrl || (data?.mall ? resolveMallController(data) : data?.fromSidebar ? getActiveController() : controller);
-  if (targetCtrl === mallControllerB) mallBManualUntil = controller.time + 45;
+  const targetLift = liftId(targetCtrl);
+  if (targetCtrl === mallControllerB) sim.markMallBManual();
   if (['cabinLight', 'cabinFan', 'cabinMusic', 'cabinIntercom', 'cabinVip', 'cabinAccessible', 'cabinMirror'].includes(action)) {
     if (action === 'cabinIntercom') sfx.playIntercom();
     else if (action === 'cabinVip' || action === 'cabinAccessible') sfx.playKeycard(true);
@@ -457,19 +468,19 @@ function act(action, floor, direction, data) {
       game.interactCabin(action, targetCtrl);
       if (action === 'cabinMusic') sfx.playMusic(targetCtrl.cabinMusicTrack.id);
     } else if (action === 'cabinLight') {
-      say(targetCtrl.cycleCabinLight().message);
+      say(commands.send({ type: 'cycleCabinLight', lift: targetLift }).message);
     } else if (action === 'cabinFan') {
-      say(targetCtrl.cycleCabinFan().message);
+      say(commands.send({ type: 'cycleCabinFan', lift: targetLift }).message);
     } else if (action === 'cabinMusic') {
-      const res = targetCtrl.cycleCabinMusic();
+      const res = commands.send({ type: 'cycleCabinMusic', lift: targetLift });
       sfx.playMusic(res.track.id);
       say(res.message);
     } else if (action === 'cabinIntercom') {
-      say(targetCtrl.callIntercom().message);
+      say(commands.send({ type: 'callIntercom', lift: targetLift }).message);
     } else if (action === 'cabinAccessible') {
-      say(targetCtrl.toggleAccessibleMode().message);
+      say(commands.send({ type: 'toggleAccessibleMode', lift: targetLift }).message);
     } else if (action === 'cabinVip') {
-      const vip = targetCtrl.toggleVipMode();
+      const vip = commands.send({ type: 'toggleVipMode', lift: targetLift });
       say(
         vip
           ? 'VIP 직통 운행 모드가 켜졌습니다. 카 내부 목적층 호출만 직통으로 처리합니다.'
@@ -485,7 +496,7 @@ function act(action, floor, direction, data) {
     sfx.playButton();
     if (isMallCtrl(targetCtrl)) game?.stepInsideMallCabinIfInDoorway?.();
     else game?.stepInsideCabinIfInDoorway();
-    const res = targetCtrl.pressTenKey(data?.key ?? floor);
+    const res = commands.send({ type: 'pressTenKey', lift: targetLift, key: data?.key ?? floor });
     if (res?.message) {
       let msg = res.message;
       if (isMallCtrl(targetCtrl) && Number.isInteger(res.floor) && res.floor >= 5) {
@@ -508,9 +519,9 @@ function act(action, floor, direction, data) {
     if (isMallCtrl(targetCtrl)) game?.stepInsideMallCabinIfInDoorway?.();
     else game?.stepInsideCabinIfInDoorway();
     if (data?.accessible && !targetCtrl.accessibleMode) {
-      targetCtrl.toggleAccessibleMode(true);
+      commands.send({ type: 'toggleAccessibleMode', lift: targetLift, force: true });
     }
-    const res = targetCtrl.toggleCar(floor, { allowCancel: true });
+    const res = commands.send({ type: 'toggleCar', lift: targetLift, floor, allowCancel: true });
     const accPrefix = data?.accessible ? '♿ [장애인용 가로 조작반] ' : '';
     const isMall = isMallCtrl(targetCtrl);
     const liftPrefix = isMall ? `🛍️ [${mallTag(targetCtrl)}] ` : '';
@@ -538,7 +549,7 @@ function act(action, floor, direction, data) {
   }
   if (action === 'hall') {
     sfx.playButton();
-    targetCtrl.callHall(floor, direction);
+    commands.send({ type: 'callHall', lift: targetLift, floor, dir: direction });
     const liftPrefix = isMallCtrl(targetCtrl) ? `🛍️ [${mallTag(targetCtrl)}] ` : '';
     say(
       targetCtrl.vipMode
@@ -549,9 +560,9 @@ function act(action, floor, direction, data) {
   if (action === 'open') {
     sfx.playButton();
     if (data?.accessible && !targetCtrl.accessibleMode) {
-      targetCtrl.toggleAccessibleMode(true);
+      commands.send({ type: 'toggleAccessibleMode', lift: targetLift, force: true });
     }
-    const opened = targetCtrl.openDoor();
+    const opened = commands.send({ type: 'openDoor', lift: targetLift });
     const liftPrefix = isMallCtrl(targetCtrl) ? `🛍️ [${mallTag(targetCtrl)}] ` : '';
     const msg = opened
       ? targetCtrl.accessibleMode
@@ -566,7 +577,7 @@ function act(action, floor, direction, data) {
     if (isMallCtrl(targetCtrl)) game?.stepInsideMallCabinIfInDoorway?.();
     else game?.stepInsideCabinIfInDoorway();
     say(
-      targetCtrl.closeDoor()
+      commands.send({ type: 'closeDoor', lift: targetLift })
         ? '문을 닫습니다.'
         : targetCtrl.obstruction
           ? '감지선이 차단되어 문을 닫을 수 없습니다.'
@@ -574,7 +585,7 @@ function act(action, floor, direction, data) {
     );
   }
   if (action === 'alarm') {
-    targetCtrl.toggleAlarm();
+    commands.send({ type: 'toggleAlarm', lift: targetLift });
     emergencyAlarm.setEnabled(controller.alarm || mallController.alarm || mallControllerB.alarm);
     say(
       targetCtrl.alarm
@@ -705,8 +716,7 @@ if ($('cabin-clear')) {
   $('cabin-clear').onclick = () => {
     sfx.playButton();
     const targetCtrl = getActiveController();
-    if (targetCtrl === mallControllerB) mallBManualUntil = controller.time + 45;
-    const count = targetCtrl.clearCarCalls();
+    const count = commands.send({ type: 'clearCarCalls', lift: liftId(targetCtrl) });
     const msg = count > 0 ? `내부 목적층 선택 ${count}건을 모두 취소했습니다.` : '취소할 내부 목적층 호출이 없습니다.';
     say(msg);
     if (game?.active) game.message(msg);
@@ -752,6 +762,31 @@ function handleCycleTimeOfDay() {
 
 if ($('time-of-day')) $('time-of-day').onclick = handleCycleTimeOfDay;
 if ($('game-time-of-day')) $('game-time-of-day').onclick = handleCycleTimeOfDay;
+
+function syncQualityButton(preset) {
+  const btn = $('game-quality');
+  if (!btn || !preset) return;
+  btn.textContent = preset.buttonLabel;
+  btn.title = `그래픽 화질: ${preset.label} (클릭하여 전환)`;
+  btn.setAttribute('aria-label', `그래픽 화질: ${preset.label}`);
+  btn.classList.toggle('quality-low', preset.id === 'low');
+  btn.classList.toggle('quality-high', preset.id === 'high');
+}
+
+if ($('game-quality')) {
+  $('game-quality').onclick = () => {
+    if (!view?.cycleGraphicsQuality) return;
+    sfx.playButton();
+    const preset = view.cycleGraphicsQuality(controller);
+    profileStore.setGraphicsQuality(preset.id);
+    syncQualityButton(preset);
+    say(`그래픽 화질을 '${preset.label}' 모드로 전환했습니다.`);
+    if (game?.active) {
+      game.message(`그래픽 화질: ${preset.label}`);
+      game.messageUntil = performance.now() + 3500;
+    }
+  };
+}
 if ($('topbar-guide')) {
   $('topbar-guide').onclick = () => {
     if (!game?.active) game?.enter();
@@ -769,7 +804,12 @@ if ($('toggle-backend')) {
 
 $('obstruction').onclick = () => {
   const c = getActiveController();
-  c.setObstruction(!c.obstructionSources.has('manual'));
+  commands.send({
+    type: 'setObstruction',
+    lift: liftId(c),
+    on: !c.obstructionSources.has('manual'),
+    source: 'manual',
+  });
   say(
     c.obstructionSources.has('manual')
       ? '감지선을 차단했습니다. 문이 닫히면 다시 열립니다.'
@@ -779,6 +819,10 @@ $('obstruction').onclick = () => {
 };
 
 $('pause').onclick = () => {
+  if (mpClient?.status === 'connected' || mpClient?.status === 'reconnecting') {
+    say('멀티세션에서는 시뮬레이션을 일시정지할 수 없습니다.');
+    return;
+  }
   const next = !controller.paused;
   controller.paused = next;
   mallController.paused = next;
@@ -836,18 +880,17 @@ document.addEventListener('visibilitychange', () => {
 });
 
 $('reset').onclick = () => {
-  controller.reset();
-  if (!game) {
-    mallController.reset();
-    mallControllerB.reset();
+  if (mpClient?.status === 'connected' || mpClient?.status === 'reconnecting') {
+    say('멀티세션 접속 중에는 공유 월드를 초기화할 수 없습니다.');
+    return;
   }
-  mallBManualUntil = 0;
-  mallBNextAmbient = 10;
+  commands.send({ type: 'resetLifts' });
   emergencyAlarm.stop();
   stopChime();
   rate = 1;
   $('time-scale').value = '1';
   game?.reset();
+  profileStore.clear();
   activeLift = 'hotel';
   lastAutoWing = 'hotel';
   observedAnnouncementCtrl = controller;
@@ -1149,7 +1192,32 @@ function revealFallbackBackend() {
 try {
   view = new LiftScene($('scene'), act);
   view.sfx = sfx;
-  game = new GameMode(view, controller, mallController, mallControllerB);
+  const initialQuality = view.setGraphicsQuality(
+    profileStore.getGraphicsQuality() || detectDefaultQuality(),
+    controller
+  );
+  syncQualityButton(initialQuality);
+  game = new GameMode(view, controller, mallController, mallControllerB, sim);
+  if (profileStore.load(game.stay, game.room)) {
+    game.lastKnownVipTierId = game.stay?.vipTier?.id || 'classic';
+    game.updateKeycardUI?.();
+    if (sim.world) sim.world.cinemaGateOpen = Boolean(game.stay?.cinemaGateOpen);
+  }
+  window.addEventListener('pagehide', () => {
+    if (game) {
+      profileStore.save(game.stay, game.room);
+      const token = mpClient?.guestToken || profileStore.getGuestToken();
+      if (token && mpClient?.status === 'connected') {
+        mpClient.flushProfileHttp({
+          token,
+          stay: game.stay.toJSON(),
+          room: game.room.toJSON(),
+          avatarPreset: selectedAvatarPreset,
+          keepalive: true,
+        });
+      }
+    }
+  });
   view
     .load()
     .then(() => {
@@ -1173,8 +1241,531 @@ try {
     '<strong>3D 화면을 시작할 수 없습니다.</strong><span>브라우저의 그래픽 가속을 확인해 주세요.</span>';
 }
 
+function setMpDialogStatus(text, isError = false) {
+  const el = $('mp-dialog-status');
+  if (!el) return;
+  if (!text) {
+    el.hidden = true;
+    el.textContent = '';
+    el.classList.remove('error');
+    return;
+  }
+  el.hidden = false;
+  el.textContent = text;
+  el.classList.toggle('error', Boolean(isError));
+}
+
+function renderAvatarGrid() {
+  const grid = $('mp-avatar-grid');
+  if (!grid) return;
+  grid.innerHTML = '';
+  for (let i = 0; i < AVATAR_PRESETS.length; i++) {
+    const preset = AVATAR_PRESETS[i];
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'mp-avatar-btn' + (i === selectedAvatarPreset ? ' selected' : '');
+    btn.setAttribute('role', 'radio');
+    btn.setAttribute('aria-checked', String(i === selectedAvatarPreset));
+    const hex = '#' + preset.coatColor.toString(16).padStart(6, '0');
+    btn.innerHTML = `<span class="mp-avatar-swatch" style="background:${hex}"></span><span>${preset.label}</span>`;
+    btn.onclick = () => {
+      selectedAvatarPreset = normalizeAvatarPreset(i);
+      profileStore.setAvatarPreset(selectedAvatarPreset);
+      renderAvatarGrid();
+      if ($('mp-selected-avatar-label')) {
+        $('mp-selected-avatar-label').textContent = preset.label;
+      }
+      if (mpClient.status === 'connected') {
+        mpClient.setAvatar(selectedAvatarPreset);
+      }
+    };
+    grid.appendChild(btn);
+  }
+  if ($('mp-selected-avatar-label')) {
+    $('mp-selected-avatar-label').textContent = AVATAR_PRESETS[selectedAvatarPreset]?.label || '';
+  }
+}
+
+function renderMultiplayerHUD() {
+  const connected = mpClient.status === 'connected';
+  const reconnecting = mpClient.status === 'reconnecting';
+  const online = connected || reconnecting;
+
+  if ($('mp-toggle-btn')) {
+    $('mp-toggle-btn').classList.toggle('online', online);
+    $('mp-toggle-btn').textContent = connected
+      ? `🌐 ${mpClient.players.size}/${mpClient.maxClients}명`
+      : reconnecting
+        ? '🔄 재연결 중'
+        : '🌐 멀티세션';
+  }
+
+  const pill = $('mp-status-pill');
+  if (pill) {
+    pill.hidden = !online;
+    if (online) {
+      const nick = mpClient.selfPlayer?.nickname || '투숙객';
+      if ($('mp-status-text')) {
+        $('mp-status-text').textContent = reconnecting
+          ? `🔄 재연결 중 · ${nick}`
+          : `🟢 ${mpClient.players.size}/${mpClient.maxClients} · ${nick}`;
+      }
+      if ($('mp-code-chip')) {
+        const hasCode = Boolean(mpClient.isPrivate && mpClient.roomCode);
+        $('mp-code-chip').hidden = !hasCode;
+        if (hasCode) $('mp-code-chip').textContent = `🔑 ${mpClient.roomCode}`;
+      }
+    }
+  }
+
+  if ($('mp-join-panel')) $('mp-join-panel').hidden = online;
+  if ($('mp-active-panel')) $('mp-active-panel').hidden = !online;
+  if (online && $('mp-active-summary')) {
+    const modeLabel = mpClient.isPrivate && mpClient.roomCode ? `비공개 방 (${mpClient.roomCode})` : '공개 세션';
+    $('mp-active-summary').textContent = `${modeLabel} · ${mpClient.players.size}/${mpClient.maxClients}명 접속 중`;
+  }
+  if (online && $('mp-player-list')) {
+    renderPlayerList();
+  }
+  if (!online && $('mp-comm-drawer')) {
+    $('mp-comm-drawer').hidden = true;
+  }
+  if ($('mp-copy-code-btn')) {
+    $('mp-copy-code-btn').hidden = !(online && mpClient.isPrivate && mpClient.roomCode);
+  }
+}
+
+function renderPlayerList() {
+  const list = $('mp-player-list');
+  if (!list) return;
+  const sig = [...mpClient.players.values()]
+    .map((p) => `${p.sessionId}:${p.nickname}:${mpClient.isMuted(p.sessionId) ? 1 : 0}`)
+    .join('|');
+  if (list.dataset.sig === sig) return;
+  list.dataset.sig = sig;
+  list.innerHTML = '';
+  for (const p of mpClient.players.values()) {
+    const li = document.createElement('li');
+    li.className = 'mp-player-row';
+    const isSelf = p.sessionId === mpClient.sessionId;
+
+    const nameSpan = document.createElement('span');
+    nameSpan.textContent = `${isSelf ? '★ ' : ''}${p.nickname}${isSelf ? ' (나)' : ''}`;
+    li.appendChild(nameSpan);
+
+    if (!isSelf) {
+      const controls = document.createElement('div');
+      controls.className = 'mp-player-controls';
+
+      const muted = mpClient.isMuted(p.sessionId);
+      const muteBtn = document.createElement('button');
+      muteBtn.type = 'button';
+      muteBtn.className = 'mp-mini-btn';
+      muteBtn.dataset.muteSession = p.sessionId;
+      muteBtn.textContent = muted ? '🔊 해제' : '🔇 뮤트';
+      muteBtn.onclick = () => {
+        const nowMuted = mpClient.toggleMute(p.sessionId);
+        setMpDialogStatus(
+          nowMuted ? `🔇 [${p.nickname}] 님의 대화와 이모트를 뮤트했습니다.` : `🔊 [${p.nickname}] 님의 뮤트를 해제했습니다.`
+        );
+      };
+      controls.appendChild(muteBtn);
+
+      const select = document.createElement('select');
+      select.className = 'mp-report-select';
+      select.setAttribute('aria-label', `${p.nickname} 신고 사유`);
+      for (const reason of REPORT_REASONS) {
+        const opt = document.createElement('option');
+        opt.value = reason.id;
+        opt.textContent = reason.label;
+        select.appendChild(opt);
+      }
+      controls.appendChild(select);
+
+      const reportBtn = document.createElement('button');
+      reportBtn.type = 'button';
+      reportBtn.className = 'mp-mini-btn danger';
+      reportBtn.dataset.reportSession = p.sessionId;
+      reportBtn.textContent = '🚨 신고';
+      reportBtn.onclick = async () => {
+        reportBtn.disabled = true;
+        const res = await mpClient.reportPlayer(p.sessionId, select.value);
+        reportBtn.disabled = false;
+        if (res?.ok) {
+          setMpDialogStatus(`🚨 [${p.nickname}] 님에 대한 신고가 접수되었습니다.`);
+        } else {
+          const errText =
+            res?.error === 'report_rate_limited'
+              ? '신고는 10초 간격으로만 제출할 수 있습니다.'
+              : '신고를 접수할 수 없습니다.';
+          setMpDialogStatus(errText, true);
+        }
+      };
+      controls.appendChild(reportBtn);
+
+      li.appendChild(controls);
+    }
+
+    list.appendChild(li);
+  }
+}
+
+function renderCommFeed(items = mpClient.getVisibleFeed()) {
+  const list = $('mp-feed-list');
+  if (!list) return;
+  list.innerHTML = '';
+  const recent = items.slice(-5);
+  if (recent.length === 0) {
+    const empty = document.createElement('li');
+    empty.className = 'mp-feed-item';
+    empty.textContent = '아직 대화 기록이 없습니다. 위 문장을 눌러 인사해 보세요.';
+    list.appendChild(empty);
+    return;
+  }
+  for (const item of recent) {
+    const li = document.createElement('li');
+    li.className = 'mp-feed-item';
+    const strong = document.createElement('strong');
+    strong.textContent = `${item.nickname}: `;
+    li.appendChild(strong);
+    li.appendChild(document.createTextNode(item.text));
+    list.appendChild(li);
+  }
+  list.scrollTop = list.scrollHeight;
+}
+
+function scheduleCommCooldownRefresh() {
+  const remaining = mpClient.getCommCooldownRemainingMs();
+  if (commCooldownTimer) {
+    clearTimeout(commCooldownTimer);
+    commCooldownTimer = null;
+  }
+  if (remaining > 0) {
+    commCooldownTimer = setTimeout(() => {
+      commCooldownTimer = null;
+      renderCommDrawer();
+    }, remaining + 30);
+  }
+}
+
+function renderCommDrawer() {
+  const tabsEl = $('mp-comm-tabs');
+  const gridEl = $('mp-comm-grid');
+  const cdEl = $('mp-comm-cooldown');
+  if (!tabsEl || !gridEl) return;
+
+  const coolingDown = mpClient.getCommCooldownRemainingMs() > 0;
+  if (cdEl) cdEl.hidden = !coolingDown;
+
+  tabsEl.innerHTML = '';
+  const allTabs = [
+    ...PHRASE_CATEGORIES.map((c) => ({ id: c.id, label: `${c.icon} ${c.label}` })),
+    { id: 'emote', label: '😄 이모트' },
+  ];
+  for (const tab of allTabs) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'mp-comm-tab' + (tab.id === activeCommTab ? ' active' : '');
+    btn.setAttribute('role', 'tab');
+    btn.setAttribute('aria-selected', String(tab.id === activeCommTab));
+    btn.textContent = tab.label;
+    btn.onclick = () => {
+      activeCommTab = tab.id;
+      renderCommDrawer();
+    };
+    tabsEl.appendChild(btn);
+  }
+
+  gridEl.innerHTML = '';
+  const isEmote = activeCommTab === 'emote';
+  gridEl.classList.toggle('emotes', isEmote);
+
+  if (isEmote) {
+    for (const emote of EMOTES) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'mp-comm-btn';
+      btn.dataset.emoteId = emote.id;
+      btn.disabled = coolingDown;
+      btn.textContent = `${emote.icon} ${emote.label}`;
+      btn.onclick = () => {
+        const res = mpClient.sendEmote(emote.id);
+        if (res.ok) {
+          renderCommDrawer();
+          scheduleCommCooldownRefresh();
+        }
+      };
+      gridEl.appendChild(btn);
+    }
+  } else {
+    const list = PHRASES.filter((p) => p.category === activeCommTab);
+    for (const phrase of list) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'mp-comm-btn';
+      btn.dataset.phraseId = phrase.id;
+      btn.disabled = coolingDown;
+      btn.textContent = phrase.ko;
+      btn.onclick = () => {
+        const res = mpClient.sendPhrase(phrase.id);
+        if (res.ok) {
+          renderCommDrawer();
+          scheduleCommCooldownRefresh();
+        }
+      };
+      gridEl.appendChild(btn);
+    }
+  }
+}
+
+function toggleCommDrawer(force) {
+  const drawer = $('mp-comm-drawer');
+  if (!drawer) return;
+  if (mpClient.status !== 'connected') {
+    drawer.hidden = true;
+    return;
+  }
+  const open = typeof force === 'boolean' ? force : drawer.hidden;
+  drawer.hidden = !open;
+  if (open) {
+    renderCommDrawer();
+    renderCommFeed();
+  }
+}
+
+function syncOnlineControls(online) {
+  if ($('pause')) $('pause').disabled = online;
+  if ($('reset')) $('reset').disabled = online;
+  if ($('time-scale')) {
+    $('time-scale').disabled = online || Boolean(game?.active);
+    if (online) {
+      rate = 1;
+      $('time-scale').value = '1';
+    }
+  }
+  if (online) {
+    controller.paused = false;
+    mallController.paused = false;
+    mallControllerB.paused = false;
+  }
+}
+
+const mpClient = new MultiplayerClient({
+  onWorldSnapshot(world) {
+    sim.applySnapshot(world);
+    emergencyAlarm.setEnabled(controller.alarm || mallController.alarm || mallControllerB.alarm);
+  },
+  onPlayersChange(remotePlayers) {
+    view?.setRemotePlayers?.(remotePlayers);
+    game?.setRemotePlayers?.(remotePlayers);
+    renderMultiplayerHUD();
+  },
+  onNotice(msg) {
+    say(msg);
+    if (game?.active) {
+      game.message(msg);
+      game.messageUntil = performance.now() + 4500;
+    }
+  },
+  onFeedChange(visibleFeed) {
+    renderCommFeed(visibleFeed);
+  },
+  onProfileLoaded({ guestToken, profile }) {
+    if (guestToken) {
+      profileStore.setGuestToken(guestToken);
+    }
+    if (profile) {
+      selectedAvatarPreset = normalizeAvatarPreset(profile.avatarPreset);
+      profileStore.setAvatarPreset(selectedAvatarPreset);
+      renderAvatarGrid();
+      if (profile.stay && game?.stay) {
+        game.stay.loadJSON(profile.stay);
+        if (profile.room && game.room) {
+          game.room.loadJSON(profile.room);
+        }
+        game.lastKnownVipTierId = game.stay?.vipTier?.id || 'classic';
+        game.updateKeycardUI?.();
+        profileStore.save(game.stay, game.room);
+      } else if (game?.stay && (game.stay.points > 0 || game.stay.keycard)) {
+        mpClient.saveProfile({
+          stay: game.stay.toJSON(),
+          room: game.room?.toJSON?.(),
+          avatarPreset: selectedAvatarPreset,
+          force: true,
+        });
+      }
+    }
+  },
+  onCommEvent(item) {
+    if (!item) return;
+    if (!item.isSelf) {
+      if (item.kind === 'emote') {
+        view?.triggerRemoteEmote?.(item.sessionId, item.emoteId);
+      } else {
+        view?.showRemoteBubble?.(item.sessionId, { text: item.text, durationMs: 4500 });
+      }
+    }
+    const line = `💬 [${item.nickname}] ${item.text}`;
+    say(line);
+    if (game?.active) {
+      game.message(line);
+      game.messageUntil = performance.now() + 4500;
+    }
+  },
+  onStateChange(status, detail) {
+    if (status === 'connected') {
+      commands = new NetCommands(sim, mpClient.room);
+      game?.setCommands?.(commands);
+      game?.setPlayerId?.(mpClient.sessionId);
+      syncOnlineControls(true);
+      setMpDialogStatus('');
+      $('mp-dialog')?.close?.();
+      game?.dismissWelcome?.();
+      if (view?.ready && !game?.active) {
+        game?.enter?.();
+      }
+      if (game?.player) {
+        mpClient.sendPose(game.player, controller, mallController, mallControllerB, false, true);
+      }
+      const nick = detail?.player?.nickname || mpClient.selfPlayer?.nickname || '투숙객';
+      const codeNote = detail?.isPrivate && detail?.roomCode ? ` · 초대 코드: ${detail.roomCode}` : '';
+      const msg = `🌐 멀티세션에 입장했습니다! 닉네임: [${nick}]${codeNote}`;
+      say(msg);
+      if (game?.active) {
+        game.message(msg);
+        game.messageUntil = performance.now() + 5500;
+      }
+    } else if (status === 'offline') {
+      commands = new LocalCommands(sim);
+      game?.setCommands?.(commands);
+      game?.setPlayerId?.('local');
+      game?.setRemotePlayers?.(new Map());
+      view?.setRemotePlayers?.(new Map());
+      syncOnlineControls(false);
+    } else if (status === 'reconnecting') {
+      setMpDialogStatus(typeof detail === 'string' ? detail : '재연결 중...');
+    } else if (status === 'connecting') {
+      setMpDialogStatus(typeof detail === 'string' ? detail : '세션 연결 중...');
+    }
+    renderMultiplayerHUD();
+  },
+});
+
+function openMpLobby() {
+  renderAvatarGrid();
+  renderMultiplayerHUD();
+  setMpDialogStatus('');
+  const dlg = $('mp-dialog');
+  if (dlg && !dlg.open) {
+    if (typeof dlg.showModal === 'function') dlg.showModal();
+    else dlg.setAttribute('open', '');
+  }
+}
+
+function closeMpLobby() {
+  const dlg = $('mp-dialog');
+  if (!dlg) return;
+  if (typeof dlg.close === 'function') dlg.close();
+  else dlg.removeAttribute('open');
+}
+
+function copyRoomCode() {
+  if (!mpClient.roomCode) return;
+  navigator.clipboard?.writeText?.(mpClient.roomCode).catch(() => {});
+  const msg = `📋 비공개 방 초대 코드 [${mpClient.roomCode}]를 복사했습니다.`;
+  say(msg);
+  if (game?.active) {
+    game.message(msg);
+    game.messageUntil = performance.now() + 4000;
+  }
+  setMpDialogStatus(msg);
+}
+
+renderAvatarGrid();
+renderMultiplayerHUD();
+renderCommDrawer();
+renderCommFeed([]);
+
+if ($('mp-toggle-btn')) $('mp-toggle-btn').onclick = openMpLobby;
+if ($('welcome-mp-btn')) $('welcome-mp-btn').onclick = openMpLobby;
+if ($('mp-avatar-open-btn')) $('mp-avatar-open-btn').onclick = openMpLobby;
+if ($('mp-comm-toggle-btn')) $('mp-comm-toggle-btn').onclick = () => toggleCommDrawer();
+if ($('mp-comm-close')) $('mp-comm-close').onclick = () => toggleCommDrawer(false);
+if ($('mp-dialog-close')) $('mp-dialog-close').onclick = closeMpLobby;
+if ($('mp-code-chip')) $('mp-code-chip').onclick = copyRoomCode;
+if ($('mp-copy-code-btn')) $('mp-copy-code-btn').onclick = copyRoomCode;
+
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'KeyT' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  const tag = document.activeElement?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  if (mpClient.status === 'connected') {
+    e.preventDefault();
+    toggleCommDrawer();
+  }
+});
+
+if ($('mp-quick-join-btn')) {
+  $('mp-quick-join-btn').onclick = async () => {
+    try {
+      setMpDialogStatus('공개 세션에 연결하는 중...');
+      await mpClient.quickJoin(selectedAvatarPreset, profileStore.getGuestToken());
+    } catch (err) {
+      mpClient.setStatus('offline');
+      setMpDialogStatus(err?.message || '멀티세션 서버에 연결할 수 없습니다. (오프라인 모드 유지)', true);
+    }
+  };
+}
+
+if ($('mp-create-private-btn')) {
+  $('mp-create-private-btn').onclick = async () => {
+    try {
+      setMpDialogStatus('비공개 방을 생성하는 중...');
+      await mpClient.createPrivateRoom(selectedAvatarPreset, profileStore.getGuestToken());
+    } catch (err) {
+      mpClient.setStatus('offline');
+      setMpDialogStatus(err?.message || '비공개 방을 생성할 수 없습니다.', true);
+    }
+  };
+}
+
+if ($('mp-join-code-btn')) {
+  $('mp-join-code-btn').onclick = async () => {
+    try {
+      const code = $('mp-code-input')?.value ?? '';
+      setMpDialogStatus('초대 코드를 확인하는 중...');
+      await mpClient.joinByCode(code, selectedAvatarPreset, profileStore.getGuestToken());
+    } catch (err) {
+      mpClient.setStatus('offline');
+      setMpDialogStatus(err?.message || '코드로 입장할 수 없습니다.', true);
+    }
+  };
+}
+
+const handleLeaveSession = async () => {
+  if (game && mpClient.guestToken) {
+    profileStore.save(game.stay, game.room);
+    await mpClient.flushProfileHttp({
+      token: mpClient.guestToken,
+      stay: game.stay.toJSON(),
+      room: game.room.toJSON(),
+      avatarPreset: selectedAvatarPreset,
+    });
+  }
+  await mpClient.leave();
+  say('멀티세션에서 나와 오프라인 체험으로 전환했습니다.');
+};
+if ($('mp-leave-btn')) $('mp-leave-btn').onclick = handleLeaveSession;
+if ($('mp-modal-leave-btn')) $('mp-modal-leave-btn').onclick = handleLeaveSession;
+
 // Public inspection API for the simulator; no external machinery or network control.
 window.liftStudio = {
+  sim,
+  get commands() {
+    return commands;
+  },
+  multiplayer: mpClient,
+  profileStore,
   controller,
   mallController,
   mallControllerB,
@@ -1190,6 +1781,16 @@ window.liftStudio = {
   },
   get game() {
     return game;
+  },
+  getGraphicsQuality() {
+    return view?.quality?.id ?? null;
+  },
+  setGraphicsQuality(id) {
+    if (!view?.setGraphicsQuality) return null;
+    const preset = view.setGraphicsQuality(id, controller);
+    profileStore.setGraphicsQuality(preset.id);
+    syncQualityButton(preset);
+    return preset.id;
   },
   setSimulatorBackendVisible(visible) {
     const show = Boolean(visible);
@@ -1209,36 +1810,15 @@ window.liftStudio = {
 
 let last = performance.now();
 let uiElapsed = 0;
+let lastProfileSave = last;
 
 function frame(now) {
   const dt = document.hidden ? 0 : Math.min((now - last) / 1000, 0.1);
   last = now;
+  const online = mpClient.status === 'connected' || mpClient.status === 'reconnecting';
   game?.beforeStep();
-  game?.npcs?.update(dt * rate, controller, game?.active ? game.player : null);
-  game?.robot?.update(dt * rate, controller);
-  controller.tick(dt * rate);
-  mallController.tick(dt * rate);
-  mallControllerB.tick(dt * rate);
-  if (
-    !controller.paused &&
-    mallControllerB.state === 'idle' &&
-    mallControllerB.door === 0 &&
-    mallControllerB.car.size === 0 &&
-    mallControllerB.up.size === 0 &&
-    mallControllerB.down.size === 0 &&
-    controller.time >= mallBManualUntil &&
-    controller.time >= mallBNextAmbient
-  ) {
-    const nearCarB =
-      (game?.player?.zone === 'mallCabin' && game.player.activeMallCar === 'B') ||
-      (game?.player && Math.abs(game.player.x - MALL_LIFT_2_X) < 3.0 && game.player.z >= 9.0 && game.player.z <= 14.5);
-    if (!nearCarB) {
-      const patrolStops = [4, 5, 7, 9, 11, 13];
-      const candidates = patrolStops.filter((f) => f !== mallControllerB.floor);
-      const nextF = candidates[Math.floor(controller.time) % candidates.length] ?? 5;
-      mallControllerB.callCar(nextF);
-    }
-    mallBNextAmbient = controller.time + 16;
+  if (!online) {
+    sim.step(dt * rate, game?.active && game.player ? [game.player] : []);
   }
   const proximityGain = getElevatorAudioGain();
   emergencyAlarm.setMasterGain(sound && !document.hidden ? Math.min(1, announcer.volume / 0.65) : 0);
@@ -1251,6 +1831,16 @@ function frame(now) {
   }
   announcer.observe(observedAnnouncementCtrl);
   game?.update(dt);
+  if (mpClient.status === 'connected' && game?.player) {
+    mpClient.sendPose(
+      game.player,
+      controller,
+      mallController,
+      mallControllerB,
+      game.isMoving,
+      game.consumePoseJump?.() ?? false
+    );
+  }
   if (game?.active && game.player) {
     const inMallNow = game.player.zone === 'mallCabin' || game.player.x <= -12.5;
     const wing = inMallNow ? 'mall' : 'hotel';
@@ -1260,6 +1850,19 @@ function frame(now) {
     }
   }
   uiElapsed += dt;
+  if (now - lastProfileSave >= 10000) {
+    lastProfileSave = now;
+    if (game) {
+      profileStore.save(game.stay, game.room);
+      if (mpClient.status === 'connected') {
+        mpClient.saveProfile({
+          stay: game.stay.toJSON(),
+          room: game.room.toJSON(),
+          avatarPreset: selectedAvatarPreset,
+        });
+      }
+    }
+  }
   view?.update(controller, mallController, mallControllerB, dt * rate);
   view?.render();
   if (uiElapsed > (game?.active ? 0.22 : 0.08)) {

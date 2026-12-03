@@ -4,12 +4,17 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/p0-regressions.test.mjs tests/p1-regressions.test.mjs tests/p2-regressions.test.mjs tests/mall-expansion.test.mjs tests/floor-directory.test.mjs tests/hotel-improvements.test.mjs tests/hotel-npcs.test.mjs tests/elevator-audio.test.mjs tests/render-optimization.test.mjs tests/building-enclosure.test.mjs tests/stair-opening.test.mjs tests/guest-room.test.mjs tests/hotel-stay.test.mjs tests/escalator.test.mjs tests/emergency-alarm.test.mjs tests/controller.test.mjs tests/player.test.mjs tests/scene-motion.test.mjs tests/stairs.test.mjs tests/building.test.mjs tests/hotel-world.test.mjs tests/announcements.test.mjs tests/recorded-voice.test.mjs",
+    "test": "node --test tests/p0-regressions.test.mjs tests/p1-regressions.test.mjs tests/p2-regressions.test.mjs tests/mall-expansion.test.mjs tests/floor-directory.test.mjs tests/hotel-improvements.test.mjs tests/hotel-npcs.test.mjs tests/elevator-audio.test.mjs tests/render-optimization.test.mjs tests/building-enclosure.test.mjs tests/stair-opening.test.mjs tests/guest-room.test.mjs tests/hotel-stay.test.mjs tests/escalator.test.mjs tests/emergency-alarm.test.mjs tests/controller.test.mjs tests/player.test.mjs tests/scene-motion.test.mjs tests/stairs.test.mjs tests/building.test.mjs tests/hotel-world.test.mjs tests/announcements.test.mjs tests/recorded-voice.test.mjs tests/world-sim.test.mjs tests/world-commands.test.mjs tests/persistence.test.mjs tests/multiplayer-session.test.mjs tests/communication.test.mjs tests/sqlite-persistence.test.mjs tests/phase5-readiness.test.mjs",
     "build": "esbuild src/app.js --bundle --minify --format=esm --outfile=dist/app.js",
     "dev": "esbuild src/app.js --bundle --format=esm --outfile=dist/app.js --watch",
-    "start": "node server.mjs"
+    "start": "node server.mjs",
+    "load-test": "node scripts/load-test.mjs",
+    "optimize:glb": "node scripts/optimize-glb.mjs"
   },
   "dependencies": {
+    "@colyseus/core": "^0.18.30",
+    "@colyseus/sdk": "^0.18.10",
+    "@colyseus/ws-transport": "^0.18.5",
     "three": "0.180.0"
   },
   "devDependencies": {

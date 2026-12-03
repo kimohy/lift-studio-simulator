@@ -20,7 +20,7 @@ const types = {
   '.json': 'application/json; charset=utf-8',
 };
 
-const compressible = new Set(['.html', '.js', '.css', '.svg', '.json']);
+const compressible = new Set(['.html', '.js', '.css', '.svg', '.json', '.glb']);
 
 export function getNetworkUrls(port = 4173) {
   const urls = [`http://localhost:${port}`];
@@ -35,12 +35,12 @@ export function getNetworkUrls(port = 4173) {
   return urls;
 }
 
-export function createSimulatorServer() {
-  return http.createServer(async (req, res) => {
+export function createStaticRequestHandler({ rootDir = root } = {}) {
+  return async (req, res) => {
     try {
       const url = new URL(req.url, 'http://localhost');
       const decodedPath = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
-      const file = path.resolve(root, '.' + decodedPath);
+      const file = path.resolve(rootDir, '.' + decodedPath);
 
       const corsHeaders = {
         'Access-Control-Allow-Origin': '*',
@@ -59,7 +59,7 @@ export function createSimulatorServer() {
         return;
       }
 
-      if (!file.startsWith(root + path.sep)) {
+      if (!file.startsWith(rootDir + path.sep)) {
         res.writeHead(403, corsHeaders);
         res.end();
         return;
@@ -152,15 +152,20 @@ export function createSimulatorServer() {
         res.end('Not found');
       }
     }
-  });
+  };
 }
 
-if (import.meta.main || process.argv[1] === import.meta.filename) {
+export function createSimulatorServer() {
+  return http.createServer(createStaticRequestHandler());
+}
+
+async function startCli() {
   const port = Number(process.env.PORT) || 4173;
   const host = process.env.HOST || '0.0.0.0';
-  const server = createSimulatorServer();
-  server.listen(port, host, () => {
-    const urls = getNetworkUrls(port);
+  const { createMultiplayerServer } = await import('./server/index.mjs');
+  try {
+    const server = await createMultiplayerServer({ port, host });
+    const urls = getNetworkUrls(server.port);
     console.log(`Lift Studio (Local):   ${urls[0]}`);
     for (const netUrl of urls.slice(1)) {
       console.log(`Lift Studio (Network): ${netUrl}`);
@@ -170,19 +175,28 @@ if (import.meta.main || process.argv[1] === import.meta.filename) {
         process.platform === 'win32' ? 'cmd.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open';
       const args =
         process.platform === 'win32'
-          ? ['/c', 'start', '', `http://localhost:${port}`]
-          : [`http://localhost:${port}`];
+          ? ['/c', 'start', '', `http://localhost:${server.port}`]
+          : [`http://localhost:${server.port}`];
       const child = spawn(command, args, { detached: true, stdio: 'ignore' });
       child.on('error', () => {});
       child.unref();
     }
-  });
-  server.on('error', (error) => {
+    const shutdown = async () => {
+      await server.close();
+      process.exit(0);
+    };
+    process.once('SIGINT', shutdown);
+    process.once('SIGTERM', shutdown);
+  } catch (error) {
     console.error(
       error.code === 'EADDRINUSE'
         ? `Port ${port} is in use. Close the existing simulator, or open http://localhost:${port}.`
         : error.message
     );
     process.exitCode = 1;
-  });
+  }
+}
+
+if (import.meta.main || process.argv[1] === import.meta.filename) {
+  void startCli();
 }

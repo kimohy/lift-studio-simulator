@@ -1318,5 +1318,77 @@ export class HotelStay {
       message: `${spec.message}${tail}`,
     };
   }
+
+  /** Serialize personal hotel stay progress into a JSON-safe plain object. */
+  toJSON() {
+    return {
+      keycard: this.keycard ? { ...this.keycard } : null,
+      cafeIndex: this.cafeIndex,
+      lastCafeItem: this.lastCafeItem ? { ...this.lastCafeItem } : null,
+      completed: [...this.completed],
+      points: this.points,
+      energy: this.energy,
+      completedQuests: [...this.completedQuests],
+      roomActionsUsed: [...this.roomActionsUsed],
+      rooftopActionsUsed: [...this.rooftopActionsUsed],
+      visitedFloorAmenities: [...this.visitedFloorAmenities],
+      socialContacts: [...this.socialContacts],
+      rewardedActions: [...this.rewardedActions],
+      lastAmenityItem: this.lastAmenityItem,
+      cafeSeated: this.cafeSeated,
+      heldMallItem: this.heldMallItem,
+      cinemaMovieIndex: this.cinemaMovieIndex,
+      cinemaTicket: this.cinemaTicket ? { ...this.cinemaTicket } : null,
+      cinemaSnack: this.cinemaSnack,
+      cinemaSnackIndex: this.cinemaSnackIndex,
+      cinemaGateOpen: this.cinemaGateOpen,
+      djTrackIndex: this.djTrackIndex,
+      gachaCount: this.gachaCount,
+      bowlingStrikes: this.bowlingStrikes,
+    };
+  }
+
+  /** Load personal hotel stay progress safely from plain JSON, keeping defaults for missing/invalid fields. */
+  loadJSON(data) {
+    this.reset();
+    if (!data || typeof data !== 'object') return false;
+    if (data.keycard && typeof data.keycard === 'object' && typeof data.keycard.room === 'string') {
+      this.keycard = {
+        room: data.keycard.room,
+        floor: String(data.keycard.floor ?? ''),
+        hotel: String(data.keycard.hotel ?? 'GRAND HOTEL'),
+      };
+    }
+    if (Number.isInteger(data.cafeIndex) && data.cafeIndex >= 0) this.cafeIndex = data.cafeIndex;
+    if (data.lastCafeItem && typeof data.lastCafeItem === 'object') this.lastCafeItem = { ...data.lastCafeItem };
+    const setStr = (arr) => (Array.isArray(arr) ? new Set(arr.filter((v) => typeof v === 'string')) : null);
+    const setFloorOrStr = (arr) =>
+      Array.isArray(arr) ? new Set(arr.filter((v) => typeof v === 'string' || Number.isInteger(v))) : null;
+    this.completed = setStr(data.completed) ?? this.completed;
+    if (Number.isFinite(data.points) && data.points >= 0) this.points = data.points;
+    if (Number.isFinite(data.energy)) this.energy = Math.max(20, Math.min(100, data.energy));
+    this.completedQuests = setStr(data.completedQuests) ?? this.completedQuests;
+    this.roomActionsUsed = setStr(data.roomActionsUsed) ?? this.roomActionsUsed;
+    this.rooftopActionsUsed = setStr(data.rooftopActionsUsed) ?? this.rooftopActionsUsed;
+    this.visitedFloorAmenities = setFloorOrStr(data.visitedFloorAmenities) ?? this.visitedFloorAmenities;
+    this.socialContacts = setStr(data.socialContacts) ?? this.socialContacts;
+    this.rewardedActions = setStr(data.rewardedActions) ?? this.rewardedActions;
+    if (typeof data.lastAmenityItem === 'string') this.lastAmenityItem = data.lastAmenityItem;
+    if (typeof data.cafeSeated === 'boolean') this.cafeSeated = data.cafeSeated;
+    if (typeof data.heldMallItem === 'string') this.heldMallItem = data.heldMallItem;
+    if (Number.isInteger(data.cinemaMovieIndex) && data.cinemaMovieIndex >= 0) {
+      this.cinemaMovieIndex = data.cinemaMovieIndex % MALL_CINEMA_MOVIES.length;
+    }
+    if (data.cinemaTicket && typeof data.cinemaTicket === 'object') this.cinemaTicket = { ...data.cinemaTicket };
+    if (typeof data.cinemaSnack === 'string') this.cinemaSnack = data.cinemaSnack;
+    if (Number.isInteger(data.cinemaSnackIndex) && data.cinemaSnackIndex >= 0) this.cinemaSnackIndex = data.cinemaSnackIndex;
+    if (typeof data.cinemaGateOpen === 'boolean') this.cinemaGateOpen = data.cinemaGateOpen;
+    if (Number.isInteger(data.djTrackIndex) && data.djTrackIndex >= 0) {
+      this.djTrackIndex = data.djTrackIndex % MALL_DJ_TRACKS.length;
+    }
+    if (Number.isInteger(data.gachaCount) && data.gachaCount >= 0) this.gachaCount = data.gachaCount;
+    if (Number.isInteger(data.bowlingStrikes) && data.bowlingStrikes >= 0) this.bowlingStrikes = data.bowlingStrikes;
+    return true;
+  }
 }
 

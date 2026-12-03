@@ -895,6 +895,91 @@ export class LiftController {
       stops: [...this.stops],
     };
   }
+
+  /** Serialize complete mutable state into a JSON-safe plain object. */
+  serialize() {
+    return {
+      position: this.position,
+      velocity: this.velocity,
+      floor: this.floor,
+      direction: this.direction,
+      target: this.target,
+      motion: this.motion ? { ...this.motion } : null,
+      cancelStop: this.cancelStop,
+      state: this.state,
+      door: this.door,
+      dwell: this.dwell,
+      obstructionSources: [...this.obstructionSources],
+      alarm: this.alarm,
+      vipMode: this.vipMode,
+      accessibleMode: this.accessibleMode,
+      accessibleTripDone: this.accessibleTripDone,
+      paused: this.paused,
+      cabinLightIndex: this.cabinLightIndex,
+      cabinFanIndex: this.cabinFanIndex,
+      cabinMusicIndex: this.cabinMusicIndex,
+      intercomIndex: this.intercomIndex,
+      intercomActiveUntil: this.intercomActiveUntil,
+      tenKeyBuffer: this.tenKeyBuffer,
+      tenKeyTimer: this.tenKeyTimer,
+      tenKeyDisplay: this.tenKeyDisplay,
+      tenKeyLastOneCommitAt: this.tenKeyLastOneCommitAt,
+      car: [...this.car],
+      up: [...this.up],
+      down: [...this.down],
+      stops: [...this.stops],
+      events: this.events.map((e) => ({ ...e })),
+      time: this.time,
+      doorOpenSeconds: this.doorOpenSeconds,
+      doorDwellSeconds: this.doorDwellSeconds,
+      doorCloseSeconds: this.doorCloseSeconds,
+      maxSpeed: this.maxSpeed,
+      accel: this.accel,
+    };
+  }
+
+  /** Restore mutable state from a plain object produced by serialize(). */
+  restore(data) {
+    if (!data || typeof data !== 'object') return false;
+    if (Number.isFinite(data.position)) this.position = data.position;
+    if (Number.isFinite(data.velocity)) this.velocity = data.velocity;
+    if (Number.isInteger(data.floor)) this.floor = data.floor;
+    if (Number.isFinite(data.direction)) this.direction = data.direction;
+    this.target = Number.isInteger(data.target) ? data.target : null;
+    this.motion = data.motion && typeof data.motion === 'object' ? { ...data.motion } : null;
+    this.cancelStop = Boolean(data.cancelStop);
+    if (typeof data.state === 'string') this.state = data.state;
+    if (Number.isFinite(data.door)) this.door = data.door;
+    if (Number.isFinite(data.dwell)) this.dwell = data.dwell;
+    this.obstructionSources = new Set(Array.isArray(data.obstructionSources) ? data.obstructionSources : []);
+    this.obstruction = this.obstructionSources.size > 0;
+    this.alarm = Boolean(data.alarm);
+    this.vipMode = Boolean(data.vipMode);
+    this.accessibleMode = Boolean(data.accessibleMode);
+    this.accessibleTripDone = Boolean(data.accessibleTripDone);
+    this.paused = Boolean(data.paused);
+    if (Number.isInteger(data.cabinLightIndex)) this.cabinLightIndex = data.cabinLightIndex;
+    if (Number.isInteger(data.cabinFanIndex)) this.cabinFanIndex = data.cabinFanIndex;
+    if (Number.isInteger(data.cabinMusicIndex)) this.cabinMusicIndex = data.cabinMusicIndex;
+    if (Number.isInteger(data.intercomIndex)) this.intercomIndex = data.intercomIndex;
+    if (Number.isFinite(data.intercomActiveUntil)) this.intercomActiveUntil = data.intercomActiveUntil;
+    this.tenKeyBuffer = typeof data.tenKeyBuffer === 'string' ? data.tenKeyBuffer : '';
+    this.tenKeyTimer = Number.isFinite(data.tenKeyTimer) ? data.tenKeyTimer : 0;
+    this.tenKeyDisplay = typeof data.tenKeyDisplay === 'string' ? data.tenKeyDisplay : 'READY';
+    this.tenKeyLastOneCommitAt = Number.isFinite(data.tenKeyLastOneCommitAt) ? data.tenKeyLastOneCommitAt : -99;
+    this.car = new Set(Array.isArray(data.car) ? data.car : []);
+    this.up = new Set(Array.isArray(data.up) ? data.up : []);
+    this.down = new Set(Array.isArray(data.down) ? data.down : []);
+    this.stops = Array.isArray(data.stops) ? [...data.stops] : [];
+    this.events = Array.isArray(data.events) ? data.events.map((e) => ({ ...e })) : [];
+    if (Number.isFinite(data.time)) this.time = data.time;
+    if (Number.isFinite(data.doorOpenSeconds)) this.doorOpenSeconds = data.doorOpenSeconds;
+    if (Number.isFinite(data.doorDwellSeconds)) this.doorDwellSeconds = data.doorDwellSeconds;
+    if (Number.isFinite(data.doorCloseSeconds)) this.doorCloseSeconds = data.doorCloseSeconds;
+    if (Number.isFinite(data.maxSpeed)) this.maxSpeed = data.maxSpeed;
+    if (Number.isFinite(data.accel)) this.accel = data.accel;
+    return true;
+  }
 }
 
 export function computeCabinLoad({ gameActive = false, player = null, npcs = null, robot = null, cabinZone = 'cabin' } = {}) {

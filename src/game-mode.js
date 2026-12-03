@@ -8,6 +8,8 @@ import { EXECUTIVE_LOUNGE_FLOORS, HotelWorld, MALL_LIFT_X, MALL_LIFT_2_X, MALL_L
 import { WalkingPlayer } from './player.js';
 import { RooftopPool } from './rooftop-pool.js';
 import { ServiceRobot } from './service-robot.js';
+import { LocalCommands } from './shared/world-commands.js';
+import { WorldSim } from './shared/world-sim.js';
 import { Stairwell } from './stairs.js';
 
 const MALL_ACTIONS = new Set([
@@ -69,11 +71,13 @@ const MOVE_KEYS = new Set([
 ]);
 
 export class GameMode {
-  constructor(view, controller, mallController = null, mallControllerB = null) {
+  constructor(view, controller, mallController = null, mallControllerB = null, sim = null) {
     this.view = view;
-    this.controller = controller;
+    this.sim = sim;
+    this.controller = controller || sim?.lifts?.hotel;
     this.mallController =
       mallController ||
+      sim?.lifts?.mall ||
       new LiftController({
         minFloor: 0,
         maxFloor: MALL_MAX_FLOOR,
@@ -84,6 +88,7 @@ export class GameMode {
       });
     this.mallControllerB =
       mallControllerB ||
+      sim?.lifts?.mallB ||
       new LiftController({
         minFloor: 0,
         maxFloor: MALL_MAX_FLOOR,
@@ -98,17 +103,37 @@ export class GameMode {
     this.room = new GuestRoom(this.stay);
     this.pool = new RooftopPool();
     this.stairs = new Stairwell();
-    this.world = new HotelWorld();
-    this.escalators = new Escalators();
-    this.npcs = new HotelNPCSystem(this.world);
-    this.robot = new ServiceRobot(this.room, {
-      onNotify: (msg) => {
-        if (this.active) {
-          this.message(msg);
-          this.messageUntil = performance.now() + 6500;
-        }
-      },
-    });
+    this.world = sim?.world || new HotelWorld();
+    this.escalators = sim?.escalators || new Escalators();
+    this.npcs = sim?.npcs || new HotelNPCSystem(this.world);
+    const robotNotify = (msg) => {
+      if (this.active) {
+        this.message(msg);
+        this.messageUntil = performance.now() + 6500;
+      }
+    };
+    if (sim?.robot) {
+      this.robot = sim.robot;
+      this.robot.room = this.room;
+      this.robot.onNotify = robotNotify;
+    } else {
+      this.robot = new ServiceRobot(this.room, { onNotify: robotNotify });
+    }
+    if (!this.sim) {
+      this.sim = new WorldSim({
+        controller: this.controller,
+        mallController: this.mallController,
+        mallControllerB: this.mallControllerB,
+        escalators: this.escalators,
+        world: this.world,
+        npcs: this.npcs,
+        robot: this.robot,
+      });
+    }
+    this.commands = new LocalCommands(this.sim);
+    this.playerId = 'local';
+    this.remotePlayers = new Map();
+    this._poseJumped = false;
     this.player = new WalkingPlayer(
       this.stairs,
       this.world,
@@ -538,6 +563,58 @@ export class GameMode {
     return this.mallController;
   }
 
+  get obstructionSource() {
+    return `player:${this.playerId || 'local'}`;
+  }
+
+  setCommands(cmds) {
+    this.commands = cmds || new LocalCommands(this.sim);
+  }
+
+  setPlayerId(id) {
+    this.clearPlayerObstruction();
+    this.playerId = id || 'local';
+  }
+
+  setRemotePlayers(playersMap) {
+    this.remotePlayers = playersMap instanceof Map ? playersMap : new Map();
+  }
+
+  consumePoseJump() {
+    const jumped = Boolean(this._poseJumped);
+    this._poseJumped = false;
+    return jumped;
+  }
+
+  clearPlayerObstruction() {
+    const src = this.obstructionSource;
+    if (this.commands) {
+      this.commands.send({ type: 'setObstruction', lift: 'hotel', on: false, source: src });
+      if (this.mallController) this.commands.send({ type: 'setObstruction', lift: 'mall', on: false, source: src });
+      if (this.mallControllerB) this.commands.send({ type: 'setObstruction', lift: 'mallB', on: false, source: src });
+      return;
+    }
+    this.controller?.setObstruction?.(false, src);
+    this.mallController?.setObstruction?.(false, src);
+    this.mallControllerB?.setObstruction?.(false, src);
+  }
+
+  syncDoorObstruction() {
+    const src = this.obstructionSource;
+    const hotelOn = this.player.blocksDoor(this.controller);
+    const mallOn = this.mallController ? this.player.blocksMallDoor(this.mallController, 'A') : false;
+    const mallBOn = this.mallControllerB ? this.player.blocksMallDoor(this.mallControllerB, 'B') : false;
+    if (this.commands) {
+      this.commands.send({ type: 'setObstruction', lift: 'hotel', on: hotelOn, source: src });
+      if (this.mallController) this.commands.send({ type: 'setObstruction', lift: 'mall', on: mallOn, source: src });
+      if (this.mallControllerB) this.commands.send({ type: 'setObstruction', lift: 'mallB', on: mallBOn, source: src });
+      return;
+    }
+    this.controller?.setObstruction?.(hotelOn, src);
+    this.mallController?.setObstruction?.(mallOn, src);
+    this.mallControllerB?.setObstruction?.(mallBOn, src);
+  }
+
   fastTravelTo(spotId) {
     const spot = [...FAST_TRAVEL_SPOTS, ...MALL_FAST_TRAVEL_SPOTS].find((s) => s.id === spotId);
     if (!spot) return { ok: false, message: '이동할 위치를 찾을 수 없습니다.' };
@@ -546,9 +623,8 @@ export class GameMode {
     }
     this.player.leaveDoorway();
     this.slideRide = null;
-    this.controller.setObstruction(false, 'player');
-    this.mallController?.setObstruction(false, 'player');
-    this.mallControllerB?.setObstruction(false, 'player');
+    this.clearPlayerObstruction();
+    this._poseJumped = true;
 
     let blocked301 = false;
     if (spot.id === 'room-301') {
@@ -683,9 +759,8 @@ export class GameMode {
     }
     this.player.leaveDoorway();
     this.slideRide = null;
-    this.controller.setObstruction(false, 'player');
-    this.mallController?.setObstruction(false, 'player');
-    this.mallControllerB?.setObstruction(false, 'player');
+    this.clearPlayerObstruction();
+    this._poseJumped = true;
     if (f !== 5) this.stay.completeMilestone('verticalTransit');
 
     Object.assign(this.player, {
@@ -716,9 +791,8 @@ export class GameMode {
     }
     this.player.leaveDoorway();
     this.slideRide = null;
-    this.controller.setObstruction(false, 'player');
-    this.mallController?.setObstruction(false, 'player');
-    this.mallControllerB?.setObstruction(false, 'player');
+    this.clearPlayerObstruction();
+    this._poseJumped = true;
 
     let targetX = 0;
     let targetZ = 2.65;
@@ -863,9 +937,7 @@ export class GameMode {
     }
     if (spotId === 'lobby-start') {
       this.player.leaveDoorway?.();
-      this.controller.setObstruction(false, 'player');
-      this.mallController?.setObstruction(false, 'player');
-      this.mallControllerB?.setObstruction(false, 'player');
+      this.clearPlayerObstruction();
       Object.assign(this.player, {
         floor: 5,
         zone: 'lobby',
@@ -984,9 +1056,8 @@ export class GameMode {
     if (!this.active) return;
     this.player.leaveDoorway();
     this.slideRide = null;
-    this.controller.setObstruction(false, 'player');
-    this.mallController?.setObstruction(false, 'player');
-    this.mallControllerB?.setObstruction(false, 'player');
+    this.clearPlayerObstruction();
+    this._poseJumped = true;
     this.active = false;
     this.clearInput();
     this.leaveFullscreen();
@@ -1046,9 +1117,7 @@ export class GameMode {
       this.telescopeZoom = false;
       this.restoreDefaultFOV();
     }
-    this.controller.setObstruction(false, 'player');
-    this.mallController?.setObstruction(false, 'player');
-    this.mallControllerB?.setObstruction(false, 'player');
+    this.clearPlayerObstruction();
     if (typeof document !== 'undefined' && document.pointerLockElement === this.view.canvas) {
       document.exitPointerLock();
     }
@@ -1062,9 +1131,7 @@ export class GameMode {
   beforeStep() {
     if (this.active) {
       this.player.sync(this.controller, this.mallController, this.mallControllerB);
-      this.controller.setObstruction(this.player.blocksDoor(this.controller), 'player');
-      this.mallController?.setObstruction(this.player.blocksMallDoor(this.mallController, 'A'), 'player');
-      this.mallControllerB?.setObstruction(this.player.blocksMallDoor(this.mallControllerB, 'B'), 'player');
+      this.syncDoorObstruction();
     }
   }
 
@@ -1174,9 +1241,7 @@ export class GameMode {
       this.escalators.carry(this.player, dt, this.controller);
       this.player.move(forward, strafe, dt, this.controller, sprint, this.mallController, this.mallControllerB);
     }
-    this.controller.setObstruction(this.player.blocksDoor(this.controller), 'player');
-    this.mallController?.setObstruction(this.player.blocksMallDoor(this.mallController, 'A'), 'player');
-    this.mallControllerB?.setObstruction(this.player.blocksMallDoor(this.mallControllerB, 'B'), 'player');
+    this.syncDoorObstruction();
 
     const stepMoved = Math.hypot(this.player.x - prevX, this.player.z - prevZ);
     this.isMoving = (forward !== 0 || strafe !== 0) && stepMoved > 1e-4;
@@ -1422,7 +1487,11 @@ export class GameMode {
     if (this.controller.aligned() && this.controller.floor === this.player.floor && this.controller.door > 0.5) {
       this.player.z = 0.42;
       this.player.zone = 'cabin';
-      this.controller.setObstruction(false, 'player');
+      if (this.commands) {
+        this.commands.send({ type: 'setObstruction', lift: 'hotel', on: false, source: this.obstructionSource });
+      } else {
+        this.controller.setObstruction(false, this.obstructionSource);
+      }
       this.applyCamera();
     }
   }
@@ -1436,7 +1505,12 @@ export class GameMode {
       this.player.z = MALL_LIFT_Z + 0.55;
       this.player.activeMallCar = doorCar;
       this.player.zone = 'mallCabin';
-      mc.setObstruction(false, 'player');
+      const liftId = this.sim?.liftIdOf(mc) ?? (doorCar === 'B' ? 'mallB' : 'mall');
+      if (this.commands) {
+        this.commands.send({ type: 'setObstruction', lift: liftId, on: false, source: this.obstructionSource });
+      } else {
+        mc.setObstruction(false, this.obstructionSource);
+      }
       this.applyCamera();
     }
   }
@@ -1454,7 +1528,11 @@ export class GameMode {
         }
       : null;
     const res = this.stay.interactMall(action, data, this.player);
-    if (this.world) this.world.cinemaGateOpen = Boolean(this.stay.cinemaGateOpen);
+    if (this.commands) {
+      this.commands.send({ type: 'setCinemaGate', open: Boolean(this.stay.cinemaGateOpen) });
+    } else if (this.world) {
+      this.world.cinemaGateOpen = Boolean(this.stay.cinemaGateOpen);
+    }
     if (prevPose && this.world && !this.world.canOccupy(this.player.floor, this.player.x, this.player.z)) {
       Object.assign(this.player, prevPose);
     }
@@ -1689,9 +1767,8 @@ export class GameMode {
     }
     this.player.leaveDoorway();
     this.slideRide = null;
-    this.controller.setObstruction(false, 'player');
-    this.mallController?.setObstruction(false, 'player');
-    this.mallControllerB?.setObstruction(false, 'player');
+    this.clearPlayerObstruction();
+    this._poseJumped = true;
     this.stay.completeMilestone('verticalTransit');
     Object.assign(this.player, {
       floor: spec.floorIndex,
@@ -1874,7 +1951,7 @@ export class GameMode {
     } else if (action === 'roomServiceOrder') {
       this.stay.completeMilestone('roomService');
       this.notifyQuestProgress();
-      const res = this.robot.orderRoomService();
+      const res = this.commands ? this.commands.send({ type: 'orderRoomService' }) : this.robot.orderRoomService();
       this.message(res.message);
       this.messageUntil = performance.now() + 6500;
       return;
@@ -1941,7 +2018,7 @@ export class GameMode {
   }
 
   toggleEscalatorStop() {
-    return this.escalators.toggleStop();
+    return this.commands ? this.commands.send({ type: 'toggleEscalatorStop' }) : this.escalators.toggleStop();
   }
 
   toggleRoomDoor() {
@@ -1975,7 +2052,8 @@ export class GameMode {
             ? this.player.x < 0
             : this.player.x > 0);
     if (isOpen && this.player.floor === f && inThisRoomOrThreshold) {
-      this.world?.setRoomOpen?.(room, false);
+      if (this.commands) this.commands.send({ type: 'setRoomOpen', room, open: false });
+      else this.world?.setRoomOpen?.(room, false);
       if (pivot) pivot.rotation.y = 0;
       if (pivotR) pivotR.rotation.y = 0;
       const prev = this.captureCameraPose();
@@ -1993,7 +2071,8 @@ export class GameMode {
     }
 
     const nextOpen = !isOpen;
-    this.world?.setRoomOpen?.(room, nextOpen);
+    if (this.commands) this.commands.send({ type: 'setRoomOpen', room, open: nextOpen });
+    else this.world?.setRoomOpen?.(room, nextOpen);
     if (pivot) pivot.rotation.y = nextOpen ? -Math.PI / 2 : 0;
     if (pivotR) pivotR.rotation.y = nextOpen ? Math.PI / 2 : 0;
 
@@ -2036,7 +2115,8 @@ export class GameMode {
   exitSuite(data) {
     if (!this.active || !data?.room) return;
     const room = String(data.room);
-    this.world?.setRoomOpen?.(room, false);
+    if (this.commands) this.commands.send({ type: 'setRoomOpen', room, open: false });
+    else this.world?.setRoomOpen?.(room, false);
     const pivot = this.view?.gameRoom?.getObjectByName?.(`Door_pivot_${room}`);
     const pivotR = this.view?.gameRoom?.getObjectByName?.(`Door_pivot_${room}_R`);
     if (pivot) pivot.rotation.y = 0;
@@ -2093,23 +2173,54 @@ export class GameMode {
         targetCtrl === this.mallController || targetCtrl === this.mallControllerB
           ? targetCtrl
           : this.getMallController();
-      this.message(mc.toggleAccessibleMode().message);
+      const liftId = this.sim?.liftIdOf(mc) ?? 'mall';
+      const res = this.commands
+        ? this.commands.send({ type: 'toggleAccessibleMode', lift: liftId })
+        : mc.toggleAccessibleMode();
+      this.message(res.message);
       this.messageUntil = performance.now() + 4500;
       return;
     }
     this.stepInsideCabinIfInDoorway();
     if (action === 'cabinLight') {
-      this.message(this.controller.cycleCabinLight().message);
+      this.message(
+        (this.commands
+          ? this.commands.send({ type: 'cycleCabinLight', lift: 'hotel' })
+          : this.controller.cycleCabinLight()
+        ).message
+      );
     } else if (action === 'cabinFan') {
-      this.message(this.controller.cycleCabinFan().message);
+      this.message(
+        (this.commands
+          ? this.commands.send({ type: 'cycleCabinFan', lift: 'hotel' })
+          : this.controller.cycleCabinFan()
+        ).message
+      );
     } else if (action === 'cabinMusic') {
-      this.message(this.controller.cycleCabinMusic().message);
+      this.message(
+        (this.commands
+          ? this.commands.send({ type: 'cycleCabinMusic', lift: 'hotel' })
+          : this.controller.cycleCabinMusic()
+        ).message
+      );
     } else if (action === 'cabinIntercom') {
-      this.message(this.controller.callIntercom().message);
+      this.message(
+        (this.commands
+          ? this.commands.send({ type: 'callIntercom', lift: 'hotel' })
+          : this.controller.callIntercom()
+        ).message
+      );
     } else if (action === 'cabinAccessible') {
-      this.message(this.controller.toggleAccessibleMode().message);
+      this.message(
+        (this.commands
+          ? this.commands.send({ type: 'toggleAccessibleMode', lift: 'hotel' })
+          : this.controller.toggleAccessibleMode()
+        ).message
+      );
     } else if (action === 'cabinVip') {
-      const vip = this.controller.toggleVipMode();
+      const vip = this.commands
+        ? this.commands.send({ type: 'toggleVipMode', lift: 'hotel' })
+        : this.controller.toggleVipMode();
       this.message(
         vip
           ? '★ 엘리베이터 VIP 직통 운전 모드가 켜졌습니다. 내부 선택 층으로 논스톱 직행합니다.'
@@ -2642,6 +2753,27 @@ export class GameMode {
           ctx.arc(mapX(this.robot.x), mapZ(this.robot.z), 3.2, 0, Math.PI * 2);
           ctx.fill();
         }
+      }
+    }
+
+    // 6.5. Remote Multiplayer Participants on active floor & wing
+    for (const rp of this.remotePlayers?.values?.() ?? []) {
+      if (!rp || rp.zone === 'room') continue;
+      const rf =
+        rp.zone === 'cabin'
+          ? c.floor
+          : rp.zone === 'mallCabin'
+            ? (rp.activeMallCar === 'B' ? mcB?.floor : mcA?.floor) ?? rp.floor
+            : rp.floor;
+      const rpInMall = rp.zone === 'mallCabin' || (rp.x ?? 0) <= -14.0;
+      if (rf === f && rpInMall === inMall) {
+        ctx.fillStyle = rp.connected === false ? '#ff9f7f' : '#4ee6ff';
+        ctx.beginPath();
+        ctx.arc(mapX(rp.x), mapZ(rp.z), 3.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1;
+        ctx.stroke();
       }
     }
 

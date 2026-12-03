@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: lift-studio
+  namespace: lift-studio
+  labels:
+    app.kubernetes.io/name: lift-studio
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: lift-studio
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP

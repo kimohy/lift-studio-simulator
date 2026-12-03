@@ -1,0 +1,22 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lift-studio
+  namespace: lift-studio
+spec:
+  template:
+    spec:
+      # 비공개 GHCR 이미지 풀 시 Secret 생성 후 아래 주석을 해제하세요.
+      # imagePullSecrets:
+      #   - name: ghcr-secret
+      containers:
+        - name: lift-studio
+          imagePullPolicy: Always
+          # 운영자 대시보드(/admin) 외부 접근 시 ADMIN_TOKEN Secret을 생성한 뒤 아래 주석을 해제하세요.
+          # env:
+          #   - name: ADMIN_TOKEN
+          #     valueFrom:
+          #       secretKeyRef:
+          #         name: lift-studio-admin
+          #         key: ADMIN_TOKEN
+          #         optional: true

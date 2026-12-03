@@ -1,0 +1,31 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: lift-studio
+  namespace: lift-studio
+  annotations:
+    # nginx-ingress WebSocket 장기 연결 유지 설정 (Colyseus 멀티세션용)
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-http-version: "1.1"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    # cert-manager 사용 시 주석 해제
+    # cert-manager.io/cluster-issuer: letsencrypt-prod
+    # k3s 기본 Traefik 사용 시 ingressClassName을 traefik으로 변경하세요.
+spec:
+  # ingressClassName: nginx
+  rules:
+    - host: lift.vm2.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: lift-studio
+                port:
+                  number: 80
+  # tls:
+  #   - hosts:
+  #       - lift.vm2.local
+  #     secretName: lift-studio-tls

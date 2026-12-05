@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Lift Studio — 운영자 대시보드</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0e161c;
+      --panel: #14212b;
+      --border: #283f4e;
+      --text: #e6f2f5;
+      --muted: #8eaab8;
+      --accent: #5ee3a8;
+      --gold: #e6be6a;
+      --danger: #f06e6e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 24px;
+    }
+    .wrap { max-width: 1100px; margin: 0 auto; display: grid; gap: 18px; }
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
+      padding: 16px 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel);
+    }
+    header h1 { margin: 0; font-size: 20px; }
+    header p { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    input[type="password"] {
+      padding: 8px 10px; border-radius: 7px; border: 1px solid var(--border);
+      background: #0c1419; color: var(--text); font-size: 13px; width: 210px;
+    }
+    button, a.btn {
+      padding: 8px 13px; border-radius: 7px; border: 1px solid var(--border);
+      background: #1c313f; color: var(--text); font-size: 13px; cursor: pointer; text-decoration: none;
+    }
+    button.primary { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+    .card {
+      padding: 14px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel);
+    }
+    .card span { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+    .card strong { font-size: 24px; color: var(--accent); }
+    .panel {
+      padding: 16px 20px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel);
+    }
+    .panel h2 { margin: 0 0 12px; font-size: 16px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #1f3340; }
+    th { color: var(--muted); font-weight: 600; }
+    .status { font-size: 13px; color: var(--muted); min-height: 20px; }
+    .status.err { color: var(--danger); }
+    .badge {
+      display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 11px;
+      border: 1px solid var(--border); background: #0f1b24;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Lift Studio — 운영자 대시보드</h1>
+        <p>활성 멀티세션(최대 10명/방), SQLite 프로필 수, 신고 접수 이력 실시간 모니터링</p>
+      </div>
+      <div class="controls">
+        <input id="admin-token" type="password" placeholder="ADMIN_TOKEN (로컬 접속 시 생략 가능)" aria-label="ADMIN_TOKEN">
+        <button id="refresh-btn" type="button" class="primary">🔄 새로고침</button>
+        <a class="btn" href="/">🏨 체험 화면</a>
+      </div>
+    </header>
+
+    <div id="admin-status" class="status" role="status">불러오는 중...</div>
+
+    <section class="kpis" aria-label="운영 주요 지표">
+      <div class="card"><span>활성 세션 방</span><strong id="kpi-rooms">-</strong></div>
+      <div class="card"><span>현재 접속자</span><strong id="kpi-clients">-</strong></div>
+      <div class="card"><span>누적 게스트 프로필</span><strong id="kpi-profiles">-</strong></div>
+      <div class="card"><span>누적 신고 기록</span><strong id="kpi-reports">-</strong></div>
+      <div class="card"><span>서버 메모리 (RSS)</span><strong id="kpi-mem">-</strong></div>
+    </section>
+
+    <section class="panel">
+      <h2>활성 멀티세션 방 목록</h2>
+      <table>
+        <thead>
+          <tr><th>Room ID</th><th>구분</th><th>인원</th><th>초대 코드</th></tr>
+        </thead>
+        <tbody id="rooms-body"></tbody>
+      </table>
+    </section>
+
+    <section class="panel">
+      <h2>최근 신고 접수 내역</h2>
+      <table>
+        <thead>
+          <tr><th>접수 시각</th><th>방 ID</th><th>신고자</th><th>대상자</th><th>사유</th></tr>
+        </thead>
+        <tbody id="reports-body"></tbody>
+      </table>
+    </section>
+  </div>
+
+  <script>
+    const TOKEN_KEY = 'liftStudio.adminToken';
+    const tokenInput = document.getElementById('admin-token');
+    const statusEl = document.getElementById('admin-status');
+    try {
+      tokenInput.value = sessionStorage.getItem(TOKEN_KEY) || '';
+    } catch {}
+
+    function setStatus(msg, err = false) {
+      statusEl.textContent = msg;
+      statusEl.classList.toggle('err', err);
+    }
+
+    async function loadDashboard() {
+      const token = tokenInput.value.trim();
+      try { sessionStorage.setItem(TOKEN_KEY, token); } catch {}
+      const headers = token ? { 'X-Admin-Token': token } : {};
+
+      try {
+        const [ovRes, repRes] = await Promise.all([
+          fetch('/api/admin/overview', { headers }),
+          fetch('/api/admin/reports?limit=50', { headers }),
+        ]);
+        if (ovRes.status === 401 || repRes.status === 401) {
+          setStatus('운영자 인증이 필요합니다. ADMIN_TOKEN을 입력 후 새로고침하세요.', true);
+          return;
+        }
+        const ov = await ovRes.json();
+        const rep = await repRes.json();
+        if (!ov.ok || !rep.ok) throw new Error(ov.error || rep.error || 'load failed');
+
+        document.getElementById('kpi-rooms').textContent = String(ov.rooms.length);
+        document.getElementById('kpi-clients').textContent = String(ov.totalClients);
+        document.getElementById('kpi-profiles').textContent = String(ov.profileCount);
+        document.getElementById('kpi-reports').textContent = String(ov.reportCount);
+        document.getElementById('kpi-mem').textContent = `${ov.memoryMb} MB`;
+
+        const roomsBody = document.getElementById('rooms-body');
+        roomsBody.replaceChildren();
+        if (ov.rooms.length === 0) {
+          const tr = document.createElement('tr');
+          const td = document.createElement('td');
+          td.colSpan = 4;
+          td.textContent = '현재 활성 멀티세션 방이 없습니다.';
+          tr.appendChild(td);
+          roomsBody.appendChild(tr);
+        } else {
+          for (const r of ov.rooms) {
+            const tr = document.createElement('tr');
+            for (const val of [r.roomId, r.isPrivate ? '비공개' : '공개', `${r.clients}/${r.maxClients}`, r.roomCode || '-']) {
+              const td = document.createElement('td');
+              td.textContent = val;
+              tr.appendChild(td);
+            }
+            roomsBody.appendChild(tr);
+          }
+        }
+
+        const reportsBody = document.getElementById('reports-body');
+        reportsBody.replaceChildren();
+        if (rep.reports.length === 0) {
+          const tr = document.createElement('tr');
+          const td = document.createElement('td');
+          td.colSpan = 5;
+          td.textContent = '접수된 신고 내역이 없습니다.';
+          tr.appendChild(td);
+          reportsBody.appendChild(tr);
+        } else {
+          for (const item of rep.reports) {
+            const tr = document.createElement('tr');
+            const ts = new Date(item.createdAt).toLocaleString('ko-KR');
+            for (const val of [ts, item.roomId, item.reporterName, item.targetName, item.reasonLabel]) {
+              const td = document.createElement('td');
+              td.textContent = val;
+              tr.appendChild(td);
+            }
+            reportsBody.appendChild(tr);
+          }
+        }
+
+        setStatus(`정상 연결 · 가동 시간 ${ov.uptimeSec}초 · 마지막 갱신 ${new Date().toLocaleTimeString('ko-KR')}`);
+      } catch (err) {
+        setStatus(`대시보드 조회 실패: ${err.message}`, true);
+      }
+    }
+
+    document.getElementById('refresh-btn').onclick = loadDashboard;
+    loadDashboard();
+  </script>
+</body>
+</html>

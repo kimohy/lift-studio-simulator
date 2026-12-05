@@ -6,9 +6,8 @@ metadata:
 spec:
   template:
     spec:
-      # 비공개 GHCR 이미지 풀 시 Secret 생성 후 아래 주석을 해제하세요.
-      # imagePullSecrets:
-      #   - name: ghcr-secret
+      imagePullSecrets:
+        - name: ghcr-secret
       containers:
         - name: lift-studio
           imagePullPolicy: Always

@@ -4,15 +4,15 @@ metadata:
   name: lift-studio
   namespace: lift-studio
   annotations:
-    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
-    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
-    nginx.ingress.kubernetes.io/proxy-http-version: "1.1"
-    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    traefik.ingress.kubernetes.io/router.entrypoints: web,websecure
 spec:
-  # k3s 기본 Traefik 사용 시 ingressClassName을 traefik으로 변경하세요.
-  ingressClassName: nginx
+  tls:
+    - hosts:
+        - meta.kimohy.kr
+      secretName: meta-tls-cert-secret
   rules:
-    - host: lift.vm2.local
+    - host: meta.kimohy.kr
       http:
         paths:
           - path: /

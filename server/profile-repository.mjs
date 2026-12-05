@@ -55,6 +55,11 @@ export class ProfileRepository {
     this.stmtSave = db.prepare(
       'UPDATE guest_profiles SET avatar_preset = ?, stay_json = ?, room_json = ?, updated_at = ?, last_seen_at = ? WHERE token = ?'
     );
+    this.stmtCount = db.prepare('SELECT COUNT(*) AS count FROM guest_profiles');
+  }
+
+  count() {
+    return Number(this.stmtCount.get()?.count || 0);
   }
 
   isValidToken(token) {

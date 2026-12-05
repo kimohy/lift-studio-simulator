@@ -1,6 +1,6 @@
 import { Client, CloseCode } from '@colyseus/sdk';
 import { normalizeAvatarPreset } from '../shared/avatar-presets.js';
-import { getEmote, getPhrase, getReportReason } from '../shared/phrases.js';
+import { getEmote, getPhrase, getReportReason, getTourSpot } from '../shared/phrases.js';
 
 export const RECONNECT_STORAGE_KEY = 'liftStudio.reconnect.v1';
 const MAX_FEED_ITEMS = 40;
@@ -30,6 +30,7 @@ export class MultiplayerClient {
     onCommEvent = null,
     onFeedChange = null,
     onProfileLoaded = null,
+    onTourRally = null,
   } = {}) {
     this.endpoint = endpoint;
     this.onStateChange = onStateChange;
@@ -39,6 +40,7 @@ export class MultiplayerClient {
     this.onCommEvent = onCommEvent;
     this.onFeedChange = onFeedChange;
     this.onProfileLoaded = onProfileLoaded;
+    this.onTourRally = onTourRally;
 
     this.client = null;
     this.room = null;
@@ -46,6 +48,7 @@ export class MultiplayerClient {
     this.roomId = null;
     this.roomCode = null;
     this.guestToken = null;
+    this.hostSessionId = null;
     this.isPrivate = false;
     this.maxClients = 10;
     this.selfPlayer = null;
@@ -272,6 +275,32 @@ export class MultiplayerClient {
     });
   }
 
+  get isHost() {
+    return Boolean(this.sessionId && this.hostSessionId && this.sessionId === this.hostSessionId);
+  }
+
+  sendTourRally(spotId) {
+    if (!this.room || this.status !== 'connected') {
+      return Promise.resolve({ ok: false, error: 'not_connected' });
+    }
+    const spot = getTourSpot(spotId);
+    if (!spot) {
+      return Promise.resolve({ ok: false, error: 'invalid_spot' });
+    }
+    const reqId = `comm_${this._commSeq++}`;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this._pendingComm.delete(reqId);
+        resolve({ ok: false, error: 'timeout' });
+      }, 5000);
+      this._pendingComm.set(reqId, (result) => {
+        clearTimeout(timer);
+        resolve(result);
+      });
+      this.room.send('tourRally', { spotId: spot.id, reqId });
+    });
+  }
+
   _pushFeedItem(item) {
     this.feed.push(item);
     if (this.feed.length > MAX_FEED_ITEMS) {
@@ -330,6 +359,7 @@ export class MultiplayerClient {
     this.sessionId = null;
     this.roomId = null;
     this.roomCode = null;
+    this.hostSessionId = null;
     this.isPrivate = false;
     this.selfPlayer = null;
     this.players.clear();
@@ -385,6 +415,7 @@ export class MultiplayerClient {
       this.roomCode = payload.roomCode || null;
       this.isPrivate = Boolean(payload.isPrivate);
       this.maxClients = Number(payload.maxClients) || 10;
+      this.hostSessionId = payload.hostSessionId || null;
       if (payload.guestToken) {
         this.guestToken = payload.guestToken;
       }
@@ -488,6 +519,36 @@ export class MultiplayerClient {
       };
       this._pushFeedItem(item);
       this.onCommEvent?.(item);
+    });
+
+    room.onMessage('hostChanged', ({ hostSessionId } = {}) => {
+      this.hostSessionId = hostSessionId || null;
+      for (const p of this.players.values()) {
+        p.isHost = p.sessionId === this.hostSessionId;
+      }
+      if (this.hostSessionId === this.sessionId) {
+        this.onNotice?.('👑 현재 멀티세션의 투어 호스트가 되었습니다.');
+      }
+      this._emitPlayers();
+    });
+
+    room.onMessage('tourRally', (payload) => {
+      if (!payload?.spotId) return;
+      const spot = getTourSpot(payload.spotId);
+      if (!spot) return;
+      const item = {
+        kind: 'rally',
+        id: payload.id || `rally:${Date.now()}`,
+        sessionId: payload.sessionId || '',
+        nickname: payload.nickname || '투어 호스트',
+        spotId: spot.id,
+        label: spot.label,
+        text: `📣 ${spot.label} 장소로 투어 소집!`,
+        at: payload.at || Date.now(),
+        isSelf: payload.sessionId === this.sessionId,
+      };
+      this._pushFeedItem(item);
+      this.onTourRally?.(item);
     });
 
     room.onMessage('commResult', ({ reqId, result } = {}) => {

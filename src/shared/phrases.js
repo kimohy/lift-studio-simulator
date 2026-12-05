@@ -53,9 +53,21 @@ export const REPORT_REASONS = Object.freeze([
   Object.freeze({ id: 'other', label: '기타 운영 확인 요청' }),
 ]);
 
+export const TOUR_SPOTS = Object.freeze([
+  Object.freeze({ id: 'lobby-reception', label: '🏨 1F 호텔 로비', floor: 5 }),
+  Object.freeze({ id: 'grand-cafe', label: '☕ 1F 그랜드 카페', floor: 5 }),
+  Object.freeze({ id: 'room-301', label: '🛏️ 3F 301호 스위트', floor: 7 }),
+  Object.freeze({ id: 'rooftop-pool', label: '🏊 10F 루프탑 풀', floor: 14 }),
+  Object.freeze({ id: 'mall-atrium', label: '🛍️ M1F 몰 중정', floor: 5 }),
+  Object.freeze({ id: 'mall-library', label: '📚 M2F 별마당 도서관', floor: 7 }),
+  Object.freeze({ id: 'mall-skybridge', label: '🌉 M3F 스카이브리지', floor: 9 }),
+  Object.freeze({ id: 'mall-cinema', label: '🎬 M5F IMAX·슬라이드', floor: 13 }),
+]);
+
 const PHRASE_MAP = new Map(PHRASES.map((p) => [p.id, p]));
 const EMOTE_MAP = new Map(EMOTES.map((e) => [e.id, e]));
 const REASON_MAP = new Map(REPORT_REASONS.map((r) => [r.id, r]));
+const TOUR_SPOT_MAP = new Map(TOUR_SPOTS.map((s) => [s.id, s]));
 
 export function getPhrase(id) {
   return typeof id === 'string' ? PHRASE_MAP.get(id) ?? null : null;
@@ -67,4 +79,8 @@ export function getEmote(id) {
 
 export function getReportReason(id) {
   return typeof id === 'string' ? REASON_MAP.get(id) ?? null : null;
+}
+
+export function getTourSpot(id) {
+  return typeof id === 'string' ? TOUR_SPOT_MAP.get(id) ?? null : null;
 }

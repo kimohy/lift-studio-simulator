@@ -65,6 +65,13 @@ npm start
 - [`k8s/`](../k8s/README.md): 비공개 `kimohy/vm2-k8s` 클러스터에 맞춰 Kustomize로 오버라이드 가능한 `namespace`, `configmap`, `pvc`, `deployment`(`replicas: 1`, `Recreate`), `service`, `ingress`(WebSocket 타임아웃) 매니페스트 구성
 - [`scripts/load-test.mjs`](../scripts/load-test.mjs) & [`tests/phase5-readiness.test.mjs`](../tests/phase5-readiness.test.mjs): 5방×10명(50명) 10Hz 포즈 스트리밍 기준 평균 입장 지연 `27.68ms` (`p95 55.56ms`), 이벤트 루프 p95 지연 `36.47ms`, 스냅샷 `2,710`건, 오류 `0`건, 종료 후 방 `0`개 정리 검증
 
+## 운영 · 확장 기능
+
+- **GHCR CI 및 `vm2-k8s` 오버레이**: [`.github/workflows/docker-ghcr.yml`](../.github/workflows/docker-ghcr.yml) 자동 빌드·푸시 워크플로, [`k8s/overlays/vm2-k8s/`](../k8s/overlays/vm2-k8s/kustomization.yaml) 오버레이 및 [`k8s/scripts/deploy-vm2.sh`](../k8s/scripts/deploy-vm2.sh) 배포 검증 스크립트 추가
+- **운영자 대시보드 (`/admin`)**: [`server/index.mjs`](../server/index.mjs) (`/api/admin/overview`, `/api/admin/reports`, `/admin`) 및 [`dist/admin.html`](../dist/admin.html)에서 활성 방·접속자·누적 프로필 수·신고 내역을 실시간 조회(`ADMIN_TOKEN` 설정 시 토큰 인증, 미설정 시 로컬 루프백 전용)
+- **투어 호스트 소집 및 아바타 12종**: [`src/shared/avatar-presets.js`](../src/shared/avatar-presets.js) 12종 프리셋 확장, [`server/lift-room.mjs`](../server/lift-room.mjs) 호스트 자동 배정·인계 및 허용된 명소 8종 소집(`tourRally`, 5초 쿨다운), `#mp-rally-banner` 빠른 이동 UI 연동
+- **3인칭 캐릭터 시점 (기본)**: [`src/local-player-view.js`](../src/local-player-view.js), [`src/game-mode.js`](../src/game-mode.js), [`src/scene.js`](../src/scene.js), [`src/profile-store.js`](../src/profile-store.js)에서 내 3D 아바타 렌더링, 마우스 휠 거리 조절(`1.4m~5.0m`), 벽 충돌 카메라 당김, 본인 정형 대화 말풍선·이모트 재생 및 `V` 키/`#game-camera-mode` 버튼 1·3인칭 전환 지원
+
 ## 1단계 구현 결과
 
 - [`src/shared/world-sim.js`](../src/shared/world-sim.js): 엘리베이터 3대, `Escalators`, `HotelWorld`, `HotelNPCSystem`, `ServiceRobot`, 몰 B 순찰 타이머를 통합한 결정적 시뮬레이션(`step`, `snapshot`, `applySnapshot`)

@@ -11,7 +11,7 @@ import { NetCommands } from './net/net-commands.js';
 import { ProfileStore } from './profile-store.js';
 import { LiftScene } from './scene.js';
 import { AVATAR_PRESETS, normalizeAvatarPreset } from './shared/avatar-presets.js';
-import { EMOTES, PHRASES, PHRASE_CATEGORIES, REPORT_REASONS } from './shared/phrases.js';
+import { EMOTES, PHRASES, PHRASE_CATEGORIES, REPORT_REASONS, TOUR_SPOTS } from './shared/phrases.js';
 import { LocalCommands } from './shared/world-commands.js';
 import { WorldSim } from './shared/world-sim.js';
 
@@ -41,6 +41,8 @@ const liftId = (ctrl) => sim.liftIdOf(ctrl) ?? 'hotel';
 let selectedAvatarPreset = profileStore.getAvatarPreset();
 let activeCommTab = 'greet';
 let commCooldownTimer = null;
+let pendingRallySpotId = null;
+let rallyBannerTimer = null;
 let activeLift = 'hotel';
 let lastAutoWing = 'hotel';
 const isMallCtrl = (c) => c === mallController || c === mallControllerB;
@@ -787,6 +789,12 @@ if ($('game-quality')) {
     }
   };
 }
+if ($('game-camera-mode')) {
+  $('game-camera-mode').onclick = () => {
+    sfx.playButton();
+    game?.toggleCameraMode?.({ announce: true });
+  };
+}
 if ($('topbar-guide')) {
   $('topbar-guide').onclick = () => {
     if (!game?.active) game?.enter();
@@ -1198,6 +1206,10 @@ try {
   );
   syncQualityButton(initialQuality);
   game = new GameMode(view, controller, mallController, mallControllerB, sim);
+  view.setLocalAvatarPreset?.(selectedAvatarPreset);
+  const savedCamMode = profileStore.getCameraMode();
+  game.setCameraMode(savedCamMode || 'third', { announce: false });
+  game.onCameraModeChange = (mode) => profileStore.setCameraMode(mode);
   if (profileStore.load(game.stay, game.room)) {
     game.lastKnownVipTierId = game.stay?.vipTier?.id || 'classic';
     game.updateKeycardUI?.();
@@ -1271,6 +1283,7 @@ function renderAvatarGrid() {
     btn.onclick = () => {
       selectedAvatarPreset = normalizeAvatarPreset(i);
       profileStore.setAvatarPreset(selectedAvatarPreset);
+      view?.setLocalAvatarPreset?.(selectedAvatarPreset);
       renderAvatarGrid();
       if ($('mp-selected-avatar-label')) {
         $('mp-selected-avatar-label').textContent = preset.label;
@@ -1339,7 +1352,10 @@ function renderPlayerList() {
   const list = $('mp-player-list');
   if (!list) return;
   const sig = [...mpClient.players.values()]
-    .map((p) => `${p.sessionId}:${p.nickname}:${mpClient.isMuted(p.sessionId) ? 1 : 0}`)
+    .map(
+      (p) =>
+        `${p.sessionId}:${p.nickname}:${p.isHost || p.sessionId === mpClient.hostSessionId ? 1 : 0}:${mpClient.isMuted(p.sessionId) ? 1 : 0}`
+    )
     .join('|');
   if (list.dataset.sig === sig) return;
   list.dataset.sig = sig;
@@ -1348,9 +1364,10 @@ function renderPlayerList() {
     const li = document.createElement('li');
     li.className = 'mp-player-row';
     const isSelf = p.sessionId === mpClient.sessionId;
+    const isHost = Boolean(p.isHost || p.sessionId === mpClient.hostSessionId);
 
     const nameSpan = document.createElement('span');
-    nameSpan.textContent = `${isSelf ? '★ ' : ''}${p.nickname}${isSelf ? ' (나)' : ''}`;
+    nameSpan.textContent = `${isHost ? '👑 ' : isSelf ? '★ ' : ''}${p.nickname}${isHost ? ' (호스트)' : ''}${isSelf ? ' (나)' : ''}`;
     li.appendChild(nameSpan);
 
     if (!isSelf) {
@@ -1462,6 +1479,11 @@ function renderCommDrawer() {
     ...PHRASE_CATEGORIES.map((c) => ({ id: c.id, label: `${c.icon} ${c.label}` })),
     { id: 'emote', label: '😄 이모트' },
   ];
+  if (mpClient.isHost) {
+    allTabs.push({ id: 'tour', label: '📣 투어 소집' });
+  } else if (activeCommTab === 'tour') {
+    activeCommTab = 'greet';
+  }
   for (const tab of allTabs) {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -1478,9 +1500,27 @@ function renderCommDrawer() {
 
   gridEl.innerHTML = '';
   const isEmote = activeCommTab === 'emote';
+  const isTour = activeCommTab === 'tour' && mpClient.isHost;
   gridEl.classList.toggle('emotes', isEmote);
 
-  if (isEmote) {
+  if (isTour) {
+    for (const spot of TOUR_SPOTS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'mp-comm-btn';
+      btn.dataset.tourSpotId = spot.id;
+      btn.textContent = `📣 ${spot.label}`;
+      btn.onclick = async () => {
+        btn.disabled = true;
+        const res = await mpClient.sendTourRally(spot.id);
+        btn.disabled = false;
+        if (!res?.ok && res?.error === 'rally_rate_limited') {
+          say('투어 소집은 5초 간격으로 전송할 수 있습니다.');
+        }
+      };
+      gridEl.appendChild(btn);
+    }
+  } else if (isEmote) {
     for (const emote of EMOTES) {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -1577,6 +1617,7 @@ const mpClient = new MultiplayerClient({
     if (profile) {
       selectedAvatarPreset = normalizeAvatarPreset(profile.avatarPreset);
       profileStore.setAvatarPreset(selectedAvatarPreset);
+      view?.setLocalAvatarPreset?.(selectedAvatarPreset);
       renderAvatarGrid();
       if (profile.stay && game?.stay) {
         game.stay.loadJSON(profile.stay);
@@ -1596,6 +1637,24 @@ const mpClient = new MultiplayerClient({
       }
     }
   },
+  onTourRally(item) {
+    if (!item?.spotId) return;
+    pendingRallySpotId = item.spotId;
+    const banner = $('mp-rally-banner');
+    const textEl = $('mp-rally-text');
+    if (textEl) {
+      textEl.textContent = `📣 [${item.nickname}] 님이 '${item.label}'(으)로 투어를 소집했습니다!`;
+    }
+    if (banner) {
+      banner.hidden = false;
+      if (rallyBannerTimer) clearTimeout(rallyBannerTimer);
+      rallyBannerTimer = setTimeout(() => {
+        rallyBannerTimer = null;
+        banner.hidden = true;
+      }, 15000);
+    }
+    say(`📣 [${item.nickname}] ${item.text}`);
+  },
   onCommEvent(item) {
     if (!item) return;
     if (!item.isSelf) {
@@ -1604,6 +1663,10 @@ const mpClient = new MultiplayerClient({
       } else {
         view?.showRemoteBubble?.(item.sessionId, { text: item.text, durationMs: 4500 });
       }
+    } else if (item.kind === 'emote') {
+      view?.triggerLocalEmote?.(item.emoteId);
+    } else {
+      view?.showLocalBubble?.({ text: item.text, durationMs: 4500 });
     }
     const line = `💬 [${item.nickname}] ${item.text}`;
     say(line);
@@ -1691,6 +1754,19 @@ if ($('welcome-mp-btn')) $('welcome-mp-btn').onclick = openMpLobby;
 if ($('mp-avatar-open-btn')) $('mp-avatar-open-btn').onclick = openMpLobby;
 if ($('mp-comm-toggle-btn')) $('mp-comm-toggle-btn').onclick = () => toggleCommDrawer();
 if ($('mp-comm-close')) $('mp-comm-close').onclick = () => toggleCommDrawer(false);
+if ($('mp-rally-go-btn')) {
+  $('mp-rally-go-btn').onclick = () => {
+    if (pendingRallySpotId) {
+      game?.fastTravelTo?.(pendingRallySpotId);
+    }
+    if ($('mp-rally-banner')) $('mp-rally-banner').hidden = true;
+  };
+}
+if ($('mp-rally-close-btn')) {
+  $('mp-rally-close-btn').onclick = () => {
+    if ($('mp-rally-banner')) $('mp-rally-banner').hidden = true;
+  };
+}
 if ($('mp-dialog-close')) $('mp-dialog-close').onclick = closeMpLobby;
 if ($('mp-code-chip')) $('mp-code-chip').onclick = copyRoomCode;
 if ($('mp-copy-code-btn')) $('mp-copy-code-btn').onclick = copyRoomCode;
@@ -1781,6 +1857,12 @@ window.liftStudio = {
   },
   get game() {
     return game;
+  },
+  getCameraMode() {
+    return game?.cameraMode ?? null;
+  },
+  setCameraMode(mode) {
+    return game?.setCameraMode?.(mode, { announce: false }) ?? null;
   },
   getGraphicsQuality() {
     return view?.quality?.id ?? null;

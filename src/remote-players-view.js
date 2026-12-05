@@ -4,14 +4,14 @@ import { PITCH } from './controller.js';
 import { getAvatarPreset, normalizeAvatarPreset } from './shared/avatar-presets.js';
 import { getEmote } from './shared/phrases.js';
 
-function wrapAngle(a) {
+export function wrapAngle(a) {
   let out = a;
   while (out > Math.PI) out -= Math.PI * 2;
   while (out < -Math.PI) out += Math.PI * 2;
   return out;
 }
 
-function disposeObjectMaterials(root) {
+export function disposeObjectMaterials(root) {
   root?.traverse?.((obj) => {
     if (obj.material) {
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -96,7 +96,7 @@ function wrapKoreanLines(text, maxChars = 13) {
   return lines.slice(0, 2);
 }
 
-function createBubbleSprite(text, icon = '') {
+export function createBubbleSprite(text, icon = '', { y = 2.44, scaleX = 1.85, scaleY = 0.6 } = {}) {
   const canvas = document.createElement('canvas');
   canvas.width = 420;
   canvas.height = 136;
@@ -154,9 +154,64 @@ function createBubbleSprite(text, icon = '') {
   material.userData.ownDisposable = true;
   const sprite = new THREE.Sprite(material);
   sprite.name = 'Remote_SpeechBubble';
-  sprite.position.set(0, 2.44, 0);
-  sprite.scale.set(1.85, 0.6, 1);
+  sprite.position.set(0, y, 0);
+  sprite.scale.set(scaleX, scaleY, 1);
   return sprite;
+}
+
+export function applyAvatarEmotePose(rig, emote, swing, time, nowMs) {
+  const { body, head, arms, elbows, legs } = rig;
+  legs[0].rotation.x = swing;
+  legs[1].rotation.x = -swing;
+
+  if (emote) {
+    const age = (nowMs - emote.startedAt) / 1000;
+    const anim = emote.anim;
+    if (anim === 'wave' || anim === 'cheer') {
+      arms[0].rotation.x = anim === 'cheer' ? -0.45 : -swing * 0.4;
+      arms[0].rotation.z = anim === 'cheer' ? -0.95 - Math.sin(age * 7) * 0.25 : -0.07;
+      arms[1].rotation.x = -0.35;
+      arms[1].rotation.z = 0.92 + Math.sin(age * 7.5) * 0.28;
+      elbows[1].rotation.z = 1.65 + Math.sin(age * 8) * 0.2;
+      head.rotation.x = -0.06;
+    } else if (anim === 'clap') {
+      const clapBeat = Math.abs(Math.sin(age * 9));
+      arms[0].rotation.x = -0.85;
+      arms[1].rotation.x = -0.85;
+      arms[0].rotation.z = 0.24 - clapBeat * 0.18;
+      arms[1].rotation.z = -0.24 + clapBeat * 0.18;
+      elbows[0].rotation.x = -0.5;
+      elbows[1].rotation.x = -0.5;
+      head.rotation.x = Math.sin(age * 4) * 0.04;
+    } else if (anim === 'bow') {
+      const dip = Math.sin(Math.min(1, age / 1.4) * Math.PI) * 0.42;
+      body.rotation.x = dip;
+      head.rotation.x = dip * 0.5;
+      arms[0].rotation.x = 0;
+      arms[1].rotation.x = 0;
+      arms[0].rotation.z = -0.05;
+      arms[1].rotation.z = 0.05;
+    } else {
+      body.rotation.x = 0;
+      arms[0].rotation.x = -swing * 0.5;
+      arms[0].rotation.z = -0.07;
+      arms[1].rotation.x = -0.95 + Math.sin(age * 5) * 0.12;
+      arms[1].rotation.z = 0.22;
+      elbows[1].rotation.x = -0.4;
+      head.rotation.x = Math.sin(age * 4) * 0.05;
+    }
+  } else {
+    body.rotation.x = 0;
+    arms[0].rotation.x = -swing * 0.65;
+    arms[1].rotation.x = swing * 0.65;
+    arms[0].rotation.z = -0.07;
+    arms[1].rotation.z = 0.07;
+    elbows[0].rotation.x = 0;
+    elbows[1].rotation.x = 0;
+    elbows[1].rotation.z = 0;
+    head.rotation.x = 0;
+  }
+  head.rotation.z = Math.sin(time * 0.9) * 0.018;
 }
 
 /**
@@ -381,61 +436,10 @@ export class RemotePlayersView {
       const swing = Math.sin(entry.walkPhase) * 0.44 * walkAmp;
       const bob = Math.abs(Math.cos(entry.walkPhase)) * 0.02 * walkAmp;
 
-      const { root, body, head, arms, elbows, legs } = entry.rig;
+      const { root } = entry.rig;
       root.position.set(entry.x, renderY + bob, entry.z);
       root.rotation.y = entry.yaw;
-
-      legs[0].rotation.x = swing;
-      legs[1].rotation.x = -swing;
-
-      if (entry.emote) {
-        const age = (nowMs - entry.emote.startedAt) / 1000;
-        const anim = entry.emote.anim;
-        if (anim === 'wave' || anim === 'cheer') {
-          arms[0].rotation.x = anim === 'cheer' ? -0.45 : -swing * 0.4;
-          arms[0].rotation.z = anim === 'cheer' ? -0.95 - Math.sin(age * 7) * 0.25 : -0.07;
-          arms[1].rotation.x = -0.35;
-          arms[1].rotation.z = 0.92 + Math.sin(age * 7.5) * 0.28;
-          elbows[1].rotation.z = 1.65 + Math.sin(age * 8) * 0.2;
-          head.rotation.x = -0.06;
-        } else if (anim === 'clap') {
-          const clapBeat = Math.abs(Math.sin(age * 9));
-          arms[0].rotation.x = -0.85;
-          arms[1].rotation.x = -0.85;
-          arms[0].rotation.z = 0.24 - clapBeat * 0.18;
-          arms[1].rotation.z = -0.24 + clapBeat * 0.18;
-          elbows[0].rotation.x = -0.5;
-          elbows[1].rotation.x = -0.5;
-          head.rotation.x = Math.sin(age * 4) * 0.04;
-        } else if (anim === 'bow') {
-          const dip = Math.sin(Math.min(1, age / 1.4) * Math.PI) * 0.42;
-          body.rotation.x = dip;
-          head.rotation.x = dip * 0.5;
-          arms[0].rotation.x = 0;
-          arms[1].rotation.x = 0;
-          arms[0].rotation.z = -0.05;
-          arms[1].rotation.z = 0.05;
-        } else {
-          body.rotation.x = 0;
-          arms[0].rotation.x = -swing * 0.5;
-          arms[0].rotation.z = -0.07;
-          arms[1].rotation.x = -0.95 + Math.sin(age * 5) * 0.12;
-          arms[1].rotation.z = 0.22;
-          elbows[1].rotation.x = -0.4;
-          head.rotation.x = Math.sin(age * 4) * 0.05;
-        }
-      } else {
-        body.rotation.x = 0;
-        arms[0].rotation.x = -swing * 0.65;
-        arms[1].rotation.x = swing * 0.65;
-        arms[0].rotation.z = -0.07;
-        arms[1].rotation.z = 0.07;
-        elbows[0].rotation.x = 0;
-        elbows[1].rotation.x = 0;
-        elbows[1].rotation.z = 0;
-        head.rotation.x = 0;
-      }
-      head.rotation.z = Math.sin(time * 0.9) * 0.018;
+      applyAvatarEmotePose(entry.rig, entry.emote, swing, time, nowMs);
     }
   }
 }

@@ -98,7 +98,7 @@ export async function runLoadTest({
         room.onMessage('state', () => {
           rec.snapshots++;
         });
-        for (const type of ['playerJoined', 'playerUpdated', 'playerRemoved', 'commEvent', 'cmdResult', 'notice']) {
+        for (const type of ['playerJoined', 'playerUpdated', 'playerRemoved', 'commEvent', 'cmdResult', 'notice', 'tourRally', 'hostChanged']) {
           room.onMessage(type, () => {});
         }
         room.onError((code, message) => {

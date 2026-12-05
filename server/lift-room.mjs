@@ -1,7 +1,7 @@
 import { Room } from '@colyseus/core';
 import { normalizeAvatarPreset } from '../src/shared/avatar-presets.js';
 import { generateNickname } from '../src/shared/nicknames.js';
-import { getEmote, getPhrase, getReportReason } from '../src/shared/phrases.js';
+import { getEmote, getPhrase, getReportReason, getTourSpot } from '../src/shared/phrases.js';
 import { applyWorldCommand } from '../src/shared/world-commands.js';
 import { WorldSim } from '../src/shared/world-sim.js';
 import { reportStore } from './report-store.mjs';
@@ -22,6 +22,7 @@ const MAX_CMD_PER_SECOND = 20;
 const COMM_COOLDOWN_MS = 2000;
 const REPORT_COOLDOWN_MS = 10000;
 const SAVE_COOLDOWN_MS = 2000;
+const RALLY_COOLDOWN_MS = 5000;
 const RECONNECT_WINDOW_SECONDS = 30;
 const SIMULATION_TICK_MS = 50; // 20 Hz simulation, 10 Hz state broadcast
 
@@ -50,6 +51,7 @@ export class LiftRoom extends Room {
     this.profileRepo = options?.profileRepo || null;
     this.isPrivate = Boolean(options?.private);
     this.roomCode = null;
+    this.hostSessionId = null;
     this._tickCount = 0;
 
     if (this.isPrivate) {
@@ -72,6 +74,7 @@ export class LiftRoom extends Room {
     this.onMessage('phrase', (client, msg) => this.handlePhrase(client, msg));
     this.onMessage('emote', (client, msg) => this.handleEmote(client, msg));
     this.onMessage('report', (client, msg) => this.handleReport(client, msg));
+    this.onMessage('tourRally', (client, msg) => this.handleTourRally(client, msg));
 
     this.setSimulationInterval((deltaMs) => this.tick(deltaMs), SIMULATION_TICK_MS);
   }
@@ -318,6 +321,59 @@ export class LiftRoom extends Room {
     this._replyComm(client, msg?.reqId, { ok: true, reportId: entry.id });
   }
 
+  ensureHost() {
+    if (this.hostSessionId && this.players.has(this.hostSessionId)) {
+      return false;
+    }
+    let nextHostId = null;
+    for (const p of this.players.values()) {
+      if (p.connected) {
+        nextHostId = p.sessionId;
+        break;
+      }
+    }
+    if (!nextHostId) {
+      const first = this.players.values().next().value;
+      nextHostId = first ? first.sessionId : null;
+    }
+    if (nextHostId === this.hostSessionId) return false;
+    this.hostSessionId = nextHostId;
+    return true;
+  }
+
+  handleTourRally(client, msg) {
+    const p = this.players.get(client.sessionId);
+    if (!p) return;
+    if (client.sessionId !== this.hostSessionId) {
+      this._replyComm(client, msg?.reqId, { ok: false, error: 'not_host' });
+      return;
+    }
+    const spot = getTourSpot(msg?.spotId);
+    if (!spot) {
+      this._replyComm(client, msg?.reqId, { ok: false, error: 'invalid_spot' });
+      return;
+    }
+    const now = Date.now();
+    if (now - p.lastRallyAt < RALLY_COOLDOWN_MS) {
+      this._replyComm(client, msg?.reqId, {
+        ok: false,
+        error: 'rally_rate_limited',
+        retryAfterMs: RALLY_COOLDOWN_MS - (now - p.lastRallyAt),
+      });
+      return;
+    }
+    p.lastRallyAt = now;
+    this.broadcast('tourRally', {
+      id: `${p.sessionId}:rally:${now}`,
+      sessionId: p.sessionId,
+      nickname: p.nickname,
+      spotId: spot.id,
+      label: spot.label,
+      at: now,
+    });
+    this._replyComm(client, msg?.reqId, { ok: true, spotId: spot.id });
+  }
+
   clearClientObstructions(sessionId) {
     const src = `player:${sessionId}`;
     for (const lift of ['hotel', 'mall', 'mallB']) {
@@ -340,6 +396,7 @@ export class LiftRoom extends Room {
       pitch: p.pitch,
       moving: p.moving,
       connected: p.connected,
+      isHost: p.sessionId === this.hostSessionId,
     };
   }
 
@@ -358,6 +415,7 @@ export class LiftRoom extends Room {
       roomCode: this.roomCode,
       isPrivate: this.isPrivate,
       maxClients: this.maxClients,
+      hostSessionId: this.hostSessionId,
       guestToken: player.guestToken || null,
       profile: profile
         ? {
@@ -426,9 +484,11 @@ export class LiftRoom extends Room {
       lastCommAt: 0,
       lastReportAt: 0,
       lastSaveAt: 0,
+      lastRallyAt: 0,
     };
 
     this.players.set(client.sessionId, player);
+    this.ensureHost();
     if (this.roomCode) {
       this.registry.updateCount(this.roomCode, this.players.size);
     }
@@ -463,7 +523,11 @@ export class LiftRoom extends Room {
     if (this.roomCode) {
       this.registry.updateCount(this.roomCode, this.players.size);
     }
+    const hostChanged = this.ensureHost();
     this.broadcast('playerRemoved', { sessionId: client.sessionId });
+    if (hostChanged) {
+      this.broadcast('hostChanged', { hostSessionId: this.hostSessionId });
+    }
   }
 
   onDispose() {

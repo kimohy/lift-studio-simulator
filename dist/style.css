@@ -3766,3 +3766,40 @@ body:not(.show-simulator-backend) .simulator-backend {
   border-color: #d6b267;
   color: #ffe8ad;
 }
+
+#game-camera-mode.third-person {
+  border-color: #5ee3a8;
+  color: #d8fff0;
+}
+
+.mp-rally-banner {
+  position: absolute;
+  top: 74px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 42;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid #5ee3a8;
+  background: rgba(12, 24, 28, 0.92);
+  color: #e9fff5;
+  font-size: 12px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
+}
+
+.mp-rally-banner[hidden] {
+  display: none;
+}
+
+@media (max-width: 780px) {
+  .mp-rally-banner {
+    top: auto;
+    bottom: 72px;
+    max-width: calc(100% - 24px);
+    font-size: 11px;
+  }
+}

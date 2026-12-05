@@ -14,6 +14,7 @@ import { decorateFloor } from './floor-interiors.js';
 import { GuestRoomView } from './guest-room-view.js';
 import { HotelScene } from './hotel-scene.js';
 import { EXECUTIVE_LOUNGE_FLOORS } from './hotel-world.js';
+import { LocalPlayerView } from './local-player-view.js';
 import { NPCView } from './npc-view.js';
 import { RemotePlayersView } from './remote-players-view.js';
 import { batchStaticMeshes } from './render-optimization.js';
@@ -221,7 +222,8 @@ export class LiftScene {
               x: ((e.clientX - r.left) / r.width) * 2 - 1,
               y: -((e.clientY - r.top) / r.height) * 2 + 1,
             };
-      const hit = this.getInteraction(point, this.game?.active ? 4.2 : Infinity);
+      const maxDist = this.game?.active ? (this.game.getInteractionMaxDistance?.() ?? 4.2) : Infinity;
+      const hit = this.getInteraction(point, maxDist);
       if (hit) {
         this.onAction(hit.userData.action, hit.userData.floorIndex, hit.userData.direction, hit.userData);
       }
@@ -394,7 +396,7 @@ export class LiftScene {
   updateViewmodel(time = 0) {
     if (!this.viewmodelGroup) return;
     const game = this.game;
-    if (!game?.active || this.view !== 'game' || game.telescopeZoom) {
+    if (!game?.active || this.view !== 'game' || game.telescopeZoom || game.cameraMode === 'third') {
       this.viewmodelGroup.visible = false;
       return;
     }
@@ -827,7 +829,59 @@ export class LiftScene {
     if (this.game?.npcs) this.npcView = new NPCView(this.scene, this.game.npcs, this.pickables);
     if (this.game?.robot) this.robotView = new ServiceRobotView(this.scene, this.game.robot, this.pickables);
     this.remotePlayersView = new RemotePlayersView(this.scene);
+    this.localPlayerView = new LocalPlayerView(this.scene, { preset: this._initialLocalAvatarPreset ?? 0 });
     this.automaticDoors = new AutomaticDoorSystem(this.scene, this.sfx, this.pickables);
+  }
+
+  setLocalAvatarPreset(preset) {
+    this._initialLocalAvatarPreset = preset;
+    return this.localPlayerView?.setAvatarPreset?.(preset) ?? preset;
+  }
+
+  showLocalBubble(opts) {
+    return this.localPlayerView?.showBubble?.(opts) ?? false;
+  }
+
+  triggerLocalEmote(emoteId) {
+    return this.localPlayerView?.triggerEmote?.(emoteId) ?? false;
+  }
+
+  resolveThirdPersonCamera(pivot, desiredPos) {
+    this._camDir ??= new THREE.Vector3();
+    this._camPivot ??= new THREE.Vector3();
+    this._camRay ??= new THREE.Raycaster();
+
+    this._camPivot.set(pivot.x, pivot.y, pivot.z);
+    this._camDir.set(desiredPos.x - pivot.x, desiredPos.y - pivot.y, desiredPos.z - pivot.z);
+    const length = this._camDir.length();
+    if (length < 1e-4) {
+      return { x: desiredPos.x, y: desiredPos.y, z: desiredPos.z, distance: 0 };
+    }
+    this._camDir.divideScalar(length);
+
+    if (!this.cachedStaticOcclusionMeshes) {
+      this.rebuildOcclusionCache();
+    }
+    this._camRay.set(this._camPivot, this._camDir);
+    this._camRay.near = 0.05;
+    this._camRay.far = length + 0.15;
+
+    let finalDist = length;
+    const hits = this._camRay.intersectObjects(this.cachedStaticOcclusionMeshes || [], false);
+    for (const h of hits) {
+      if (!this.isVisible(h.object)) continue;
+      if (h.distance < length + 0.02) {
+        finalDist = Math.max(0.28, h.distance - 0.22);
+      }
+      break;
+    }
+
+    return {
+      x: pivot.x + this._camDir.x * finalDist,
+      y: pivot.y + this._camDir.y * finalDist,
+      z: pivot.z + this._camDir.z * finalDist,
+      distance: finalDist,
+    };
   }
 
   setRemotePlayers(playersMap) {
@@ -1526,6 +1580,17 @@ export class LiftScene {
     this.npcView?.update(c.time, visibleFloor, this.view);
     this.robotView?.update(c.time, visibleFloor, this.view);
     this.remotePlayersView?.update(simDt, c.time, visibleFloor, this.view, c, mc, mcB);
+    this.localPlayerView?.update({
+      dt: simDt,
+      time: c.time,
+      player: this.game?.player ?? null,
+      controller: c,
+      mallController: mc,
+      mallControllerB: mcB,
+      pool: this.game?.pool ?? null,
+      isMoving: Boolean(this.game?.isMoving),
+      visible: Boolean(this.view === 'game' && this.game?.active && (this.game?.shouldShowLocalAvatar?.() ?? false)),
+    });
     this.automaticDoors?.update(simDt, this.game?.player, this.game?.npcs?.npcs);
 
     const y = c.position - 17.5;

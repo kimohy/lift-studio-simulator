@@ -1,7 +1,11 @@
 import { Server, matchMaker } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
+import crypto from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import http from 'node:http';
+import path from 'node:path';
 import { createStaticRequestHandler } from '../server.mjs';
+import { getReportReason } from '../src/shared/phrases.js';
 import { openDatabase, resolveDefaultDbPath } from './db.mjs';
 import { LiftRoom } from './lift-room.mjs';
 import { ProfileRepository } from './profile-repository.mjs';
@@ -50,12 +54,27 @@ export async function createMultiplayerServer({
   registry = roomRegistry,
   reportStore = null,
   dbPath = resolveDefaultDbPath(),
+  adminToken = process.env.ADMIN_TOKEN || '',
 } = {}) {
   const db = openDatabase(dbPath);
   const profileRepo = new ProfileRepository(db);
   const activeReportStore = reportStore || new ReportStore({ db });
   const startedAt = Date.now();
   let shuttingDown = false;
+
+  const isAdminAuthorized = (req) => {
+    if (typeof adminToken === 'string' && adminToken.length > 0) {
+      const auth = String(req.headers?.authorization || '');
+      const bearer = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+      const candidate = String(req.headers?.['x-admin-token'] || bearer || '');
+      const expectedBuf = Buffer.from(adminToken, 'utf8');
+      const actualBuf = Buffer.from(candidate, 'utf8');
+      if (expectedBuf.length !== actualBuf.length) return false;
+      return crypto.timingSafeEqual(expectedBuf, actualBuf);
+    }
+    const addr = req.socket?.remoteAddress || '';
+    return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+  };
 
   const httpServer = http.createServer();
   const staticHandler = createStaticRequestHandler();
@@ -155,6 +174,58 @@ export async function createMultiplayerServer({
         } catch (err) {
           res.status(err?.status || 400).json({ ok: false, error: err?.message || 'Bad request' });
         }
+      });
+
+      app.get('/admin', async (_req, res) => {
+        try {
+          const html = await readFile(path.resolve(import.meta.dirname, '../dist/admin.html'), 'utf8');
+          res.setHeader('Content-Type', 'text/html; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-cache');
+          res.send(html);
+        } catch {
+          res.status(404).send('Admin dashboard not found');
+        }
+      });
+
+      app.get('/api/admin/overview', async (req, res) => {
+        if (!isAdminAuthorized(req)) {
+          res.status(401).json({ ok: false, error: '운영자 인증이 필요합니다.' });
+          return;
+        }
+        try {
+          const rooms = await matchMaker.query({ name: 'lift' });
+          const reports = activeReportStore.list(200);
+          res.json({
+            ok: true,
+            uptimeSec: Math.floor((Date.now() - startedAt) / 1000),
+            memoryMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
+            profileCount: profileRepo.count(),
+            reportCount: reports.length,
+            totalClients: rooms.reduce((sum, r) => sum + (Number(r.clients) || 0), 0),
+            rooms: rooms.map((r) => ({
+              roomId: r.roomId,
+              clients: Number(r.clients) || 0,
+              maxClients: Number(r.maxClients) || 10,
+              isPrivate: Boolean(r.metadata?.isPrivate),
+              roomCode: r.metadata?.roomCode || null,
+            })),
+          });
+        } catch {
+          res.status(500).json({ ok: false, error: '관리자 요약을 불러오지 못했습니다.' });
+        }
+      });
+
+      app.get('/api/admin/reports', (req, res) => {
+        if (!isAdminAuthorized(req)) {
+          res.status(401).json({ ok: false, error: '운영자 인증이 필요합니다.' });
+          return;
+        }
+        const limit = Math.max(1, Math.min(200, Number(req.query?.limit) || 50));
+        const reports = activeReportStore.list(limit).map((r) => ({
+          ...r,
+          reasonLabel: getReportReason(r.reasonId)?.label || r.reasonId,
+        }));
+        res.json({ ok: true, reports });
       });
 
       app.get('/', staticHandler);

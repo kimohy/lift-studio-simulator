@@ -159,6 +159,11 @@ export class GameMode {
     this.previousView = 'lobby';
     this.holdingCoffee = false;
     this.telescopeZoom = false;
+    this.cameraMode = 'third';
+    this.thirdPersonDistance = 3.1;
+    this.currentCamDistance = 3.1;
+    this._localAvatarProximityHidden = false;
+    this.onCameraModeChange = null;
     this.escalatorSoundTimer = 0;
     this.walkBobPhase = 0;
     this.footstepDist = 0;
@@ -240,6 +245,11 @@ export class GameMode {
       if (e.code === 'KeyG' && !e.repeat) {
         e.preventDefault();
         this.openConciergeGuide();
+        return;
+      }
+      if (e.code === 'KeyV' && !e.repeat) {
+        e.preventDefault();
+        this.toggleCameraMode({ announce: true });
         return;
       }
       if (e.code === 'KeyM' && !e.repeat) {
@@ -411,7 +421,15 @@ export class GameMode {
     canvas.addEventListener(
       'wheel',
       (e) => {
-        if (this.active) e.preventDefault();
+        if (!this.active) return;
+        e.preventDefault();
+        if (this.cameraMode === 'third' && !this.telescopeZoom) {
+          const delta = Math.sign(e.deltaY);
+          if (delta !== 0) {
+            this.thirdPersonDistance = Math.max(1.4, Math.min(5.0, this.thirdPersonDistance + delta * 0.25));
+            this.applyCamera();
+          }
+        }
       },
       { passive: false }
     );
@@ -1035,6 +1053,7 @@ export class GameMode {
     $('time-scale').disabled = true;
 
     this.view.setView('game', this.controller);
+    this.syncCameraModeUI();
     this.applyCamera();
     this.view.canvas.focus({ preventScroll: true });
     this.view.resize();
@@ -1350,8 +1369,69 @@ export class GameMode {
     }
   }
 
+  setCameraMode(mode, { announce = false } = {}) {
+    if (mode !== 'first' && mode !== 'third') return this.cameraMode;
+    this.cameraMode = mode;
+    this._localAvatarProximityHidden = false;
+    this.syncCameraModeUI();
+    this.applyCamera();
+    if (announce && this.active) {
+      this.message(
+        mode === 'third'
+          ? '🎥 3인칭 시점으로 전환했습니다. (마우스 휠로 거리 조절 · V키 전환)'
+          : '👁️ 1인칭 시점으로 전환했습니다. (V키로 3인칭 복귀)'
+      );
+      this.messageUntil = performance.now() + 3000;
+    }
+    return this.cameraMode;
+  }
+
+  toggleCameraMode({ announce = true } = {}) {
+    const next = this.cameraMode === 'third' ? 'first' : 'third';
+    this.setCameraMode(next, { announce });
+    this.onCameraModeChange?.(next);
+    return next;
+  }
+
+  shouldShowLocalAvatar() {
+    return Boolean(
+      this.active &&
+        this.cameraMode === 'third' &&
+        !this.telescopeZoom &&
+        !this.slideRide &&
+        !this._localAvatarProximityHidden
+    );
+  }
+
+  getInteractionMaxDistance() {
+    if (this.cameraMode === 'third' && !this.telescopeZoom && !this.slideRide) {
+      return Math.min(9.0, 4.2 + (this.currentCamDistance || 0));
+    }
+    return 4.2;
+  }
+
+  syncCameraModeUI() {
+    const isThird = this.cameraMode === 'third';
+    const btn = $('game-camera-mode');
+    if (btn) {
+      btn.textContent = isThird ? '🎥 3인칭' : '👁️ 1인칭';
+      btn.setAttribute('aria-pressed', String(isThird));
+      btn.classList.toggle('third-person', isThird);
+      btn.title = isThird
+        ? '시점 전환: 현재 3인칭 (클릭 또는 V키로 1인칭 전환)'
+        : '시점 전환: 현재 1인칭 (클릭 또는 V키로 3인칭 전환)';
+    }
+    const eyebrow = $('game-mode-eyebrow');
+    if (eyebrow) {
+      eyebrow.textContent = isThird ? 'THIRD PERSON' : 'FIRST PERSON';
+    }
+  }
+
   applyCamera() {
+    if (!this.view?.camera) return;
     if (this.slideRide) {
+      this.currentCamDistance = 0;
+      this._localAvatarProximityHidden = false;
       const u = Math.max(0, Math.min(1, this.slideRide.t / this.slideRide.duration));
       const ang = u * Math.PI * 2 * 3.0;
       const rad = 1.8 + 0.2 * u;
@@ -1367,12 +1447,64 @@ export class GameMode {
     const oy = this.camOffset?.y || 0;
     const oz = this.camOffset?.z || 0;
     const opitch = this.camOffset?.pitch || 0;
-    const bobY = this.isMoving ? Math.sin((this.walkBobPhase || 0) * 2) * 0.018 : 0;
-    const bobRoll = this.isMoving ? Math.cos(this.walkBobPhase || 0) * 0.0035 : 0;
 
-    this.view.camera.position.set(p.x + ox, p.eyeY(this.controller) + oy + bobY, p.z + oz);
+    if (this.cameraMode === 'first' || this.telescopeZoom) {
+      this.currentCamDistance = 0;
+      this._localAvatarProximityHidden = false;
+      const bobY = this.isMoving ? Math.sin((this.walkBobPhase || 0) * 2) * 0.018 : 0;
+      const bobRoll = this.isMoving ? Math.cos(this.walkBobPhase || 0) * 0.0035 : 0;
+
+      this.view.camera.position.set(p.x + ox, p.eyeY(this.controller) + oy + bobY, p.z + oz);
+      this.view.camera.rotation.order = 'YXZ';
+      this.view.camera.rotation.set(p.pitch + opitch, p.yaw, bobRoll);
+      this.view.camera.updateMatrixWorld();
+      return;
+    }
+
+    const pivot = {
+      x: p.x + ox,
+      y: p.eyeY(this.controller) + oy - 0.12,
+      z: p.z + oz,
+    };
+    const clampedPitch = Math.max(-0.95, Math.min(0.85, p.pitch + opitch));
+    const inTightZone =
+      p.zone === 'cabin' || p.zone === 'mallCabin' || p.zone === 'stairs' || p.zone === 'room';
+    const maxZoneDist =
+      p.zone === 'cabin' || p.zone === 'mallCabin'
+        ? 1.35
+        : p.zone === 'stairs'
+          ? 1.85
+          : this.thirdPersonDistance;
+    const desiredDist = Math.min(this.thirdPersonDistance, maxZoneDist);
+    const shoulderOffset = inTightZone ? 0 : 0.28;
+    const liftY = inTightZone ? 0.08 : 0.2;
+
+    const cosP = Math.cos(clampedPitch);
+    const fwdX = -Math.sin(p.yaw) * cosP;
+    const fwdY = Math.sin(clampedPitch);
+    const fwdZ = -Math.cos(p.yaw) * cosP;
+    const rightX = Math.cos(p.yaw);
+    const rightZ = -Math.sin(p.yaw);
+
+    const desiredPos = {
+      x: pivot.x - fwdX * desiredDist + rightX * shoulderOffset,
+      y: pivot.y - fwdY * desiredDist + liftY,
+      z: pivot.z - fwdZ * desiredDist + rightZ * shoulderOffset,
+    };
+
+    const resolved =
+      typeof this.view.resolveThirdPersonCamera === 'function'
+        ? this.view.resolveThirdPersonCamera(pivot, desiredPos)
+        : { ...desiredPos, distance: desiredDist };
+
+    const minCamY = p.groundY(this.controller) + 0.35;
+    const camY = Math.max(minCamY, resolved.y);
+    this.currentCamDistance = resolved.distance;
+    this._localAvatarProximityHidden = resolved.distance < 0.55;
+
+    this.view.camera.position.set(resolved.x, camY, resolved.z);
     this.view.camera.rotation.order = 'YXZ';
-    this.view.camera.rotation.set(p.pitch + opitch, p.yaw, bobRoll);
+    this.view.camera.rotation.set(clampedPitch, p.yaw, 0);
     this.view.camera.updateMatrixWorld();
   }
 
@@ -2558,7 +2690,7 @@ export class GameMode {
       document.pointerLockElement === this.view.canvas || this.isTouch
         ? { x: 0, y: 0 }
         : this.cursor;
-    const hit = this.view.getInteraction(ndc, 4.2);
+    const hit = this.view.getInteraction(ndc, this.getInteractionMaxDistance());
     this.currentHit = hit;
     this.view.canvas.style.cursor = hit ? 'pointer' : this.dragging ? 'grabbing' : 'crosshair';
     $('game-crosshair')?.classList.toggle('targeted', !!hit);

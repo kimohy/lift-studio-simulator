@@ -147,7 +147,7 @@
 
         <div id="game-hud">
           <div class="game-location">
-            <span>FIRST PERSON</span>
+            <span id="game-mode-eyebrow">THIRD PERSON</span>
             <strong id="player-location">1층 승강장</strong>
             <small id="game-lift-state">엘리베이터 1층 · 대기</small>
             <small id="vip-tier-badge" class="vip-tier-badge">✨ CLASSIC · 0 PTS · ⚡85%</small>
@@ -169,6 +169,7 @@
             <button id="game-time-of-day" title="시간대 분위기 전환">☀️ 주간</button>
             <button id="game-weather" title="날씨 & 스카이 파티클 전환">✨ 맑음</button>
             <button id="game-quality" type="button" title="그래픽 화질 전환 (저화질/표준/고화질)">✨ 표준</button>
+            <button id="game-camera-mode" type="button" class="third-person" aria-pressed="true" title="시점 전환 (3인칭 / 1인칭 · 단축키 V)">🎥 3인칭</button>
             <button id="keycard-button" hidden>키카드 · 301</button>
             <button id="game-fullscreen" aria-pressed="false">전체화면</button>
             <button id="game-lock">마우스 고정</button>
@@ -201,6 +202,7 @@
             <span><kbd>WASD</kbd> 이동</span>
             <span><kbd>Shift</kbd> 달리기</span>
             <span><kbd>E</kbd>/클릭 상호작용</span>
+            <span><kbd>V</kbd> 1·3인칭</span>
             <span><kbd>T</kbd> 대화·이모트</span>
             <span><kbd>G</kbd>/<kbd>Tab</kbd> 가이드</span>
             <span><kbd>M</kbd> 층별안내</span>
@@ -214,6 +216,12 @@
             <div id="mp-comm-grid" class="mp-comm-grid"></div>
             <div id="mp-comm-cooldown" class="mp-comm-cooldown" hidden>2초 간격으로 전송할 수 있습니다.</div>
             <ul id="mp-feed-list" class="mp-feed-list" aria-live="polite"></ul>
+          </div>
+
+          <div id="mp-rally-banner" class="mp-rally-banner" hidden role="status" aria-live="polite">
+            <span id="mp-rally-text">📣 호스트 투어 소집</span>
+            <button id="mp-rally-go-btn" type="button" class="mp-mini-btn">이동하기</button>
+            <button id="mp-rally-close-btn" type="button" class="mp-mini-btn" aria-label="투어 소집 닫기">✕</button>
           </div>
         </div>
 
@@ -465,7 +473,7 @@
 
     <div class="mp-section">
       <div class="mp-section-head">
-        <strong>아바타 프리셋 선택 (8종)</strong>
+        <strong>아바타 프리셋 선택 (12종)</strong>
         <small id="mp-selected-avatar-label">네이비 수트</small>
       </div>
       <div id="mp-avatar-grid" class="mp-avatar-grid" role="radiogroup" aria-label="아바타 프리셋"></div>

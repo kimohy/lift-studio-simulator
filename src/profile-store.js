@@ -5,10 +5,11 @@ export const PROFILE_STORAGE_KEY = 'liftStudio.profile.v1';
 export const GUEST_TOKEN_KEY = 'liftStudio.guestToken.v1';
 export const AVATAR_PRESET_KEY = 'liftStudio.avatarPreset.v1';
 export const QUALITY_KEY = 'liftStudio.quality.v1';
+export const CAMERA_MODE_KEY = 'liftStudio.cameraMode.v1';
 
 /**
  * Safe localStorage wrapper for offline single-player stay/room persistence
- * and multiplayer guest token / avatar preset / graphics quality storage.
+ * and multiplayer guest token / avatar preset / graphics quality / camera mode storage.
  */
 export class ProfileStore {
   constructor({
@@ -17,11 +18,13 @@ export class ProfileStore {
     tokenKey = GUEST_TOKEN_KEY,
     avatarKey = AVATAR_PRESET_KEY,
     qualityKey = QUALITY_KEY,
+    cameraModeKey = CAMERA_MODE_KEY,
   } = {}) {
     this.key = key;
     this.tokenKey = tokenKey;
     this.avatarKey = avatarKey;
     this.qualityKey = qualityKey;
+    this.cameraModeKey = cameraModeKey;
     this.storage = storage ?? (typeof globalThis !== 'undefined' ? globalThis.localStorage ?? null : null);
   }
 
@@ -90,6 +93,26 @@ export class ProfileStore {
     if (!this.storage || !normalized) return false;
     try {
       this.storage.setItem(this.qualityKey, normalized);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  getCameraMode() {
+    if (!this.storage) return null;
+    try {
+      const mode = this.storage.getItem(this.cameraModeKey);
+      return mode === 'first' || mode === 'third' ? mode : null;
+    } catch {
+      return null;
+    }
+  }
+
+  setCameraMode(mode) {
+    if (!this.storage || (mode !== 'first' && mode !== 'third')) return false;
+    try {
+      this.storage.setItem(this.cameraModeKey, mode);
       return true;
     } catch {
       return false;

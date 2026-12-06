@@ -1078,7 +1078,7 @@ function renderMultiplayerHUD() {
     } else if (mpFallbackMode) {
       welcomeStatus.textContent = '⚠️ 멀티세션 접속에 문제가 있어 단독 체험으로 진행할 수 있습니다.';
     } else {
-      welcomeStatus.textContent = '세션 코드를 입력하거나 새 세션을 만들어 시작하세요.';
+      welcomeStatus.textContent = '공개 세션에 바로 입장하거나 세션 코드를 입력해 참여하세요.';
     }
   }
   if ($('welcome-solo-btn')) {
@@ -1834,7 +1834,7 @@ window.liftStudio = {
     syncQualityButton(preset);
     return preset.id;
   },
-  version: '2.4.0',
+  version: '2.5.0',
 };
 
 let last = performance.now();

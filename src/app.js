@@ -43,6 +43,7 @@ let activeCommTab = 'greet';
 let commCooldownTimer = null;
 let pendingRallySpotId = null;
 let rallyBannerTimer = null;
+let pendingWorldSnapshot = null;
 let activeLift = 'hotel';
 let lastAutoWing = 'hotel';
 const isMallCtrl = (c) => c === mallController || c === mallControllerB;
@@ -1591,14 +1592,21 @@ function syncOnlineControls(online) {
 }
 
 const mpClient = new MultiplayerClient({
-  onWorldSnapshot(world) {
-    sim.applySnapshot(world);
-    emergencyAlarm.setEnabled(controller.alarm || mallController.alarm || mallControllerB.alarm);
+  onWorldSnapshot(world, meta = {}) {
+    if (meta?.isInitial) {
+      pendingWorldSnapshot = null;
+      sim.applySnapshot(world);
+      emergencyAlarm.setEnabled(controller.alarm || mallController.alarm || mallControllerB.alarm);
+      return;
+    }
+    pendingWorldSnapshot = world;
   },
-  onPlayersChange(remotePlayers) {
+  onPlayersChange(remotePlayers, _allPlayers, meta = {}) {
     view?.setRemotePlayers?.(remotePlayers);
     game?.setRemotePlayers?.(remotePlayers);
-    renderMultiplayerHUD();
+    if (!meta?.posesOnly) {
+      renderMultiplayerHUD();
+    }
   },
   onNotice(msg) {
     say(msg);
@@ -1699,6 +1707,7 @@ const mpClient = new MultiplayerClient({
         game.messageUntil = performance.now() + 5500;
       }
     } else if (status === 'offline') {
+      pendingWorldSnapshot = null;
       commands = new LocalCommands(sim);
       game?.setCommands?.(commands);
       game?.setPlayerId?.('local');
@@ -1898,10 +1907,19 @@ function frame(now) {
   const dt = document.hidden ? 0 : Math.min((now - last) / 1000, 0.1);
   last = now;
   const online = mpClient.status === 'connected' || mpClient.status === 'reconnecting';
-  game?.beforeStep();
-  if (!online) {
-    sim.step(dt * rate, game?.active && game.player ? [game.player] : []);
+  if (online && pendingWorldSnapshot) {
+    sim.reconcileSnapshot(pendingWorldSnapshot);
+    pendingWorldSnapshot = null;
+    emergencyAlarm.setEnabled(controller.alarm || mallController.alarm || mallControllerB.alarm);
   }
+  game?.beforeStep();
+  const activeSimPlayers =
+    game?.active && game.player
+      ? online
+        ? [game.player, ...mpClient.remotePlayers.values()]
+        : [game.player]
+      : [];
+  sim.step(dt * rate, activeSimPlayers);
   const proximityGain = getElevatorAudioGain();
   emergencyAlarm.setMasterGain(sound && !document.hidden ? Math.min(1, announcer.volume / 0.65) : 0);
   emergencyAlarm.setProximityGain(proximityGain);

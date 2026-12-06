@@ -53,6 +53,7 @@ export class LiftRoom extends Room {
     this.roomCode = null;
     this.hostSessionId = null;
     this._tickCount = 0;
+    this._worldDirty = false;
 
     if (this.isPrivate) {
       this.roomCode = this.registry.register(this.roomId, {
@@ -90,11 +91,21 @@ export class LiftRoom extends Room {
     this._tickCount++;
 
     if (this._tickCount % 2 === 0) {
-      this.broadcast('state', {
-        t: Date.now(),
-        world: this.sim.snapshot(),
-        players: this.serializePlayers(),
-      });
+      const includeWorld = this._tickCount % 4 === 0 || this._worldDirty;
+      const players = this.serializePlayers();
+      if (includeWorld) {
+        this._worldDirty = false;
+        this.broadcast('state', {
+          t: Date.now(),
+          world: this.sim.snapshot(),
+          players,
+        });
+      } else {
+        this.broadcast('poses', {
+          t: Date.now(),
+          players,
+        });
+      }
     }
   }
 
@@ -188,6 +199,7 @@ export class LiftRoom extends Room {
     }
 
     const result = applyWorldCommand(this.sim, safeCmd);
+    this._worldDirty = true;
     if (msg.reqId !== undefined) {
       client.send('cmdResult', { reqId: msg.reqId, result });
     }

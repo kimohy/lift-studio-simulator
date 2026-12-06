@@ -74,3 +74,48 @@ test('Mall B ambient patrol pauses when any player is near or inside Mall B', ()
   assert.equal(simNear.lifts.mallB.car.size, 0);
   assert.ok(simEmpty.lifts.mallB.car.size > 0 || simEmpty.lifts.mallB.state !== 'idle');
 });
+
+test('WorldSim.reconcileSnapshot blends small continuous drifts and hard-snaps large jumps or floor changes', () => {
+  const simClient = new WorldSim();
+  const simServer = new WorldSim();
+  applyWorldCommand(simClient, { type: 'callCar', lift: 'hotel', floor: 9 });
+  applyWorldCommand(simServer, { type: 'callCar', lift: 'hotel', floor: 9 });
+
+  for (let i = 0; i < 60; i++) {
+    simClient.step(1 / 60, []);
+    simServer.step(1 / 60, []);
+  }
+
+  // Advance server slightly (~0.1s ahead) -> client should softly blend without teleporting
+  for (let i = 0; i < 6; i++) {
+    simServer.step(1 / 60, []);
+  }
+  const clientPosBefore = simClient.lifts.hotel.position;
+  const serverPos = simServer.lifts.hotel.position;
+  const clientTimeBefore = simClient.lifts.hotel.time;
+  const snap = JSON.parse(JSON.stringify(simServer.snapshot()));
+
+  snap.npcs.npcs[0].floor = simClient.npcs.npcs[0].floor;
+  snap.npcs.npcs[0].zone = simClient.npcs.npcs[0].zone;
+  snap.npcs.npcs[0].x = simClient.npcs.npcs[0].x + 0.4;
+  snap.robot.floor = simClient.robot.floor;
+  snap.robot.zone = simClient.robot.zone;
+  snap.robot.x = simClient.robot.x + 0.4;
+
+  const npcBeforeX = simClient.npcs.npcs[0].x;
+  const robotBeforeX = simClient.robot.x;
+
+  assert.equal(simClient.reconcileSnapshot(snap), true);
+  assert.ok(simClient.lifts.hotel.position > clientPosBefore && simClient.lifts.hotel.position < serverPos);
+  assert.ok(simClient.lifts.hotel.time >= clientTimeBefore);
+  assert.ok(Math.abs(simClient.npcs.npcs[0].x - (npcBeforeX + 0.4 * 0.35)) < 1e-6);
+  assert.ok(Math.abs(simClient.robot.x - (robotBeforeX + 0.4 * 0.35)) < 1e-6);
+
+  // Large drift (>1.5m) or floor change hard-snaps immediately
+  snap.lifts.hotel.position = clientPosBefore + 3.0;
+  snap.npcs.npcs[0].floor = simClient.npcs.npcs[0].floor + 1;
+  snap.npcs.npcs[0].x = npcBeforeX + 10.0;
+  assert.equal(simClient.reconcileSnapshot(snap), true);
+  assert.equal(simClient.lifts.hotel.position, clientPosBefore + 3.0);
+  assert.equal(simClient.npcs.npcs[0].x, npcBeforeX + 10.0);
+});

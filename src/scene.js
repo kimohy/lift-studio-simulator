@@ -620,6 +620,7 @@ export class LiftScene {
   }
 
   rebuildOcclusionCache() {
+    this._camCache = null;
     const meshes = [];
     for (const root of [
       this.model,
@@ -847,6 +848,19 @@ export class LiftScene {
   }
 
   resolveThirdPersonCamera(pivot, desiredPos) {
+    const c = this._camCache;
+    if (
+      c &&
+      Math.abs(c.px - pivot.x) < 1e-4 &&
+      Math.abs(c.py - pivot.y) < 1e-4 &&
+      Math.abs(c.pz - pivot.z) < 1e-4 &&
+      Math.abs(c.dx - desiredPos.x) < 1e-4 &&
+      Math.abs(c.dy - desiredPos.y) < 1e-4 &&
+      Math.abs(c.dz - desiredPos.z) < 1e-4
+    ) {
+      return c.result;
+    }
+
     this._camDir ??= new THREE.Vector3();
     this._camPivot ??= new THREE.Vector3();
     this._camRay ??= new THREE.Raycaster();
@@ -855,7 +869,17 @@ export class LiftScene {
     this._camDir.set(desiredPos.x - pivot.x, desiredPos.y - pivot.y, desiredPos.z - pivot.z);
     const length = this._camDir.length();
     if (length < 1e-4) {
-      return { x: desiredPos.x, y: desiredPos.y, z: desiredPos.z, distance: 0 };
+      const res = { x: desiredPos.x, y: desiredPos.y, z: desiredPos.z, distance: 0 };
+      this._camCache = {
+        px: pivot.x,
+        py: pivot.y,
+        pz: pivot.z,
+        dx: desiredPos.x,
+        dy: desiredPos.y,
+        dz: desiredPos.z,
+        result: res,
+      };
+      return res;
     }
     this._camDir.divideScalar(length);
 
@@ -876,12 +900,22 @@ export class LiftScene {
       break;
     }
 
-    return {
+    const result = {
       x: pivot.x + this._camDir.x * finalDist,
       y: pivot.y + this._camDir.y * finalDist,
       z: pivot.z + this._camDir.z * finalDist,
       distance: finalDist,
     };
+    this._camCache = {
+      px: pivot.x,
+      py: pivot.y,
+      pz: pivot.z,
+      dx: desiredPos.x,
+      dy: desiredPos.y,
+      dz: desiredPos.z,
+      result,
+    };
+    return result;
   }
 
   setRemotePlayers(playersMap) {

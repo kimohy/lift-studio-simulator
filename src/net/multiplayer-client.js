@@ -398,8 +398,25 @@ export class MultiplayerClient {
     }
   }
 
-  _emitPlayers() {
-    this.onPlayersChange?.(this.remotePlayers, this.players);
+  _hasRosterChanged(list) {
+    if (!Array.isArray(list) || list.length !== this.players.size) return true;
+    for (const p of list) {
+      const prev = p?.sessionId ? this.players.get(p.sessionId) : null;
+      if (
+        !prev ||
+        prev.nickname !== p.nickname ||
+        Boolean(prev.connected) !== Boolean(p.connected) ||
+        Boolean(prev.isHost) !== Boolean(p.isHost) ||
+        prev.avatarPreset !== p.avatarPreset
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  _emitPlayers(meta = { posesOnly: false }) {
+    this.onPlayersChange?.(this.remotePlayers, this.players, meta);
   }
 
   _attachRoom(room) {
@@ -426,21 +443,29 @@ export class MultiplayerClient {
         this.onProfileLoaded?.({ guestToken: payload.guestToken || this.guestToken, profile: payload.profile || null });
       }
       if (payload.world) {
-        this.onWorldSnapshot?.(payload.world);
+        this.onWorldSnapshot?.(payload.world, { isInitial: true });
       }
-      this._emitPlayers();
+      this._emitPlayers({ posesOnly: false });
       this.setStatus('connected', payload);
     });
 
     room.onMessage('state', (payload) => {
       if (!payload) return;
       if (payload.world) {
-        this.onWorldSnapshot?.(payload.world);
+        this.onWorldSnapshot?.(payload.world, { isInitial: false });
       }
       if (Array.isArray(payload.players)) {
+        const rosterChanged = this._hasRosterChanged(payload.players);
         this._syncPlayerMaps(payload.players);
-        this._emitPlayers();
+        this._emitPlayers({ posesOnly: !rosterChanged });
       }
+    });
+
+    room.onMessage('poses', (payload) => {
+      if (!payload || !Array.isArray(payload.players)) return;
+      const rosterChanged = this._hasRosterChanged(payload.players);
+      this._syncPlayerMaps(payload.players);
+      this._emitPlayers({ posesOnly: !rosterChanged });
     });
 
     room.onMessage('playerJoined', ({ player } = {}) => {

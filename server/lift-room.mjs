@@ -50,23 +50,17 @@ export class LiftRoom extends Room {
     this.reportStore = options?.reportStore || reportStore;
     this.profileRepo = options?.profileRepo || null;
     this.isPrivate = Boolean(options?.private);
-    this.roomCode = null;
+    this.roomCode = this.registry.register(this.roomId, {
+      clients: 0,
+      maxClients: this.maxClients,
+      code: options?.roomCode ?? null,
+    });
     this.hostSessionId = null;
     this._tickCount = 0;
     this._worldDirty = false;
 
-    if (this.isPrivate) {
-      this.roomCode = this.registry.register(this.roomId, {
-        clients: 0,
-        maxClients: this.maxClients,
-        code: options?.roomCode ?? null,
-      });
-      await this.setPrivate(true);
-      await this.setMetadata({ isPrivate: true, roomCode: this.roomCode });
-    } else {
-      await this.setPrivate(false);
-      await this.setMetadata({ isPrivate: false });
-    }
+    await this.setPrivate(this.isPrivate);
+    await this.setMetadata({ isPrivate: this.isPrivate, roomCode: this.roomCode });
 
     this.onMessage('pose', (client, msg) => this.handlePose(client, msg));
     this.onMessage('cmd', (client, msg) => this.handleCmd(client, msg));

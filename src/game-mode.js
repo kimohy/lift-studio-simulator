@@ -1044,13 +1044,17 @@ export class GameMode {
     this.player.sync(this.controller);
 
     document.body.classList.add('game-active');
-    $('game-hud').hidden = false;
-    $('game-toggle').textContent = '관찰 모드';
-    $('game-toggle').setAttribute('aria-pressed', 'true');
+    if ($('game-hud')) $('game-hud').hidden = false;
+    if ($('game-toggle')) {
+      $('game-toggle').textContent = '관찰 모드';
+      $('game-toggle').setAttribute('aria-pressed', 'true');
+    }
 
-    $('time-scale').value = '1';
-    $('time-scale').dispatchEvent(new Event('change'));
-    $('time-scale').disabled = true;
+    if ($('time-scale')) {
+      $('time-scale').value = '1';
+      $('time-scale').dispatchEvent(new Event('change'));
+      $('time-scale').disabled = true;
+    }
 
     this.view.setView('game', this.controller);
     this.syncCameraModeUI();
@@ -1089,10 +1093,12 @@ export class GameMode {
       document.exitPointerLock();
     }
     document.body.classList.remove('game-active', 'pointer-locked');
-    $('game-hud').hidden = true;
-    $('game-toggle').textContent = '호텔 체험 시작';
-    $('game-toggle').setAttribute('aria-pressed', 'false');
-    $('time-scale').disabled = false;
+    if ($('game-hud')) $('game-hud').hidden = true;
+    if ($('game-toggle')) {
+      $('game-toggle').textContent = '호텔 체험 시작';
+      $('game-toggle').setAttribute('aria-pressed', 'false');
+    }
+    if ($('time-scale')) $('time-scale').disabled = false;
 
     this.view.setView(this.previousView, this.controller);
     this.view.canvas.style.cursor = '';

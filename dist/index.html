@@ -10,7 +10,7 @@
   <title>Grand Hotel & Atrium Mall — 호텔 · 몰 체험</title>
   <meta name="description" content="일인칭으로 그랜드 호텔(로비, 카페, 301호 객실, 10층 루프탑 인피니티 풀, 지하 주차장)과 그랜드 아트리움 몰(워터폴 가든, 별마당 도서관, 스카이브리지, 35m 슬라이드, IMAX 영화관)을 바로 체험하세요.">
   <link rel="icon" href="./favicon.svg">
-  <link rel="stylesheet" href="./style.css?v=2.1.0">
+  <link rel="stylesheet" href="./style.css?v=2.4.0">
 </head>
 <body class="game-active">
   <header class="topbar">
@@ -18,143 +18,111 @@
       <span class="brand-mark">Ⅱ</span>
       <span>GRAND <b>HOTEL</b></span>
     </a>
-    <h1 id="experience-heading" class="project-title">그랜드 호텔 체험</h1>
-    <div class="experience-quick-bar" role="group" aria-label="주요 체험 장소 바로가기">
-      <button type="button" class="exp-pill" data-exp-spot="lobby-reception">🏨 1F 로비</button>
-      <button type="button" class="exp-pill" data-exp-spot="room-301">🛏️ 3F 301호</button>
-      <button type="button" class="exp-pill" data-exp-spot="rooftop-pool">🏊 10F 루프탑 풀</button>
-      <button type="button" class="exp-pill mall" data-exp-spot="mall-atrium">🛍️ M1F 몰 중정</button>
-      <button type="button" class="exp-pill mall" data-exp-spot="mall-library">📚 M2F 별마당</button>
-      <button type="button" class="exp-pill mall" data-exp-spot="mall-skybridge">🌉 M3F 스카이브리지</button>
-      <button type="button" class="exp-pill mall" data-exp-spot="mall-cinema">🎬 M5F IMAX·슬라이드</button>
+    <h1 id="experience-heading" class="project-title sr-only">그랜드 호텔 체험</h1>
+    <div class="world-switcher" role="group" aria-label="체험 공간 전환">
+      <button id="start-hotel-exp" type="button" class="exp-switch-btn active" aria-pressed="true">🏨 호텔</button>
+      <button id="start-mall-exp" type="button" class="exp-switch-btn" aria-pressed="false">🛍️ 몰</button>
+    </div>
+    <div class="quick-travel-wrap">
+      <button id="quick-travel-btn" type="button" class="quiet quick-travel-btn" aria-expanded="false" aria-controls="quick-travel-menu" title="주요 명소 빠른 이동">📍 빠른 이동 ▾</button>
+      <div id="quick-travel-menu" class="quick-travel-menu" role="menu" aria-label="주요 체험 장소 바로가기" hidden>
+        <div class="quick-travel-group">
+          <span class="quick-travel-label">그랜드 호텔</span>
+          <button type="button" class="exp-pill" role="menuitem" data-exp-spot="lobby-reception">🏨 1F 로비</button>
+          <button type="button" class="exp-pill" role="menuitem" data-exp-spot="room-301">🛏️ 3F 301호 스위트</button>
+          <button type="button" class="exp-pill" role="menuitem" data-exp-spot="rooftop-pool">🏊 10F 루프탑 풀</button>
+        </div>
+        <div class="quick-travel-group">
+          <span class="quick-travel-label">아트리움 몰</span>
+          <button type="button" class="exp-pill mall" role="menuitem" data-exp-spot="mall-atrium">🛍️ M1F 몰 중정</button>
+          <button type="button" class="exp-pill mall" role="menuitem" data-exp-spot="mall-library">📚 M2F 별마당 도서관</button>
+          <button type="button" class="exp-pill mall" role="menuitem" data-exp-spot="mall-skybridge">🌉 M3F 스카이브리지</button>
+          <button type="button" class="exp-pill mall" role="menuitem" data-exp-spot="mall-cinema">🎬 M5F IMAX·슬라이드</button>
+        </div>
+      </div>
     </div>
     <div class="top-actions">
-      <button id="start-hotel-exp" type="button" class="exp-switch-btn active" aria-pressed="true">🏨 호텔 체험</button>
-      <button id="start-mall-exp" type="button" class="exp-switch-btn" aria-pressed="false">🛍️ 몰 체험</button>
       <button id="mp-toggle-btn" type="button" class="quiet mp-toggle-btn" aria-haspopup="dialog" title="최대 10명 격리 멀티세션 로비 열기">🌐 멀티세션</button>
-      <button id="toggle-backend" type="button" class="quiet" aria-pressed="false" title="관찰 모드 및 엘리베이터 시뮬레이터 제어반 열기/닫기">🎛️ 시뮬레이터</button>
-      <button id="topbar-guide" class="quiet simulator-backend" hidden>투어 가이드</button>
-      <button id="time-of-day" class="quiet simulator-backend" hidden title="호텔·몰 시간대 조명 전환 (주간/노을/야경)">☀️ 주간</button>
-      <button id="sound" class="quiet" aria-pressed="false">음성 안내 켜기</button>
-      <button id="reset" class="quiet">초기화</button>
-      <button id="game-toggle" class="game-toggle simulator-backend" aria-pressed="true" hidden disabled>호텔 체험 시작</button>
+      <button id="topbar-settings-btn" type="button" class="quiet settings-trigger-btn" aria-expanded="false" aria-controls="settings-panel" title="체험 설정 열기/닫기">⚙️ 설정</button>
     </div>
   </header>
 
   <main class="workspace">
-    <aside class="floors-panel panel simulator-backend" hidden>
-      <div class="section-heading">
-        <div>
-          <span class="eyebrow">BUILDING</span>
-          <h2>승강장 호출</h2>
-        </div>
-        <span class="muted">15개 층</span>
-      </div>
-      <div class="floor-head">
-        <span>층</span>
-        <span>현재 위치</span>
-        <span>호출</span>
-      </div>
-      <div id="floor-list"></div>
-      <div class="floor-help">원하는 층에서 이동 방향을 눌러<br>엘리베이터를 호출하세요.</div>
-    </aside>
-
     <section class="scene-panel panel" aria-label="3D 호텔 & 몰 체험">
-      <div class="scene-top simulator-backend" hidden>
-        <span id="state-badge" class="state-badge simulator-backend" hidden>대기 중</span>
-      </div>
-
-      <div id="voice-panel" class="voice-panel" hidden>
-        <div class="voice-copy" role="status" aria-live="polite">
-          <span class="voice-label">안내 방송 · 한국어 / ENGLISH</span>
-          <strong id="voice-ko">환영합니다.</strong>
-          <span id="voice-en" lang="en">Welcome aboard.</span>
-          <small id="voice-status">AI로 제작한 고정 안내 음성입니다.</small>
-        </div>
-        <div class="voice-controls">
-          <label class="voice-volume">
-            음량 <output id="voice-volume-value">65%</output>
-            <input id="voice-volume" type="range" min="0" max="100" value="65" aria-label="안내 음량">
-          </label>
-          <label class="voice-dwell-toggle" title="음성 안내 전체가 재생될 수 있도록 문 열림 유지 시간을 연장합니다">
-            <input id="voice-extend-dwell" type="checkbox" checked>
-            <span>문 대기 연장</span>
-          </label>
-        </div>
-      </div>
-
-      <div class="views simulator-backend" role="group" aria-label="카메라 시점" hidden>
-        <button data-view="lobby" class="selected" aria-pressed="true">승강장</button>
-        <button data-view="cabin" aria-pressed="false">탑승</button>
-        <button data-view="mall" aria-pressed="false">쇼핑몰 중정</button>
-        <button data-view="shaft" aria-pressed="false">전체 구조</button>
-        <button data-view="exterior" aria-pressed="false">호텔 · 몰 외관</button>
-        <button data-view="controller" aria-pressed="false">제어반</button>
-      </div>
-
       <div id="viewport">
         <canvas id="scene" aria-label="드래그로 회전하고 스크롤로 확대하는 3D 모델"></canvas>
+        <div id="voice-panel" class="voice-panel" hidden>
+          <div class="voice-copy" role="status" aria-live="polite">
+            <span class="voice-label">안내 방송 · KO / EN</span>
+            <strong id="voice-ko">환영합니다.</strong>
+            <span id="voice-en" lang="en">Welcome aboard.</span>
+            <small id="voice-status">AI로 제작한 고정 안내 음성입니다.</small>
+          </div>
+        </div>
         <div id="loading">
           <span class="loader"></span>
           <strong>3D 호텔 & 몰 공간을 불러오는 중</strong>
           <span id="loading-detail">그랜드 호텔 로비·객실과 아트리움 몰 준비</span>
         </div>
 
-        <div id="experience-welcome" class="experience-welcome" role="dialog" aria-modal="true" aria-label="체험 선택">
+        <div id="experience-welcome" class="experience-welcome" role="dialog" aria-modal="true" aria-label="멀티세션 입장">
           <div class="welcome-shell">
             <div class="welcome-header">
               <div>
-                <span class="eyebrow">GRAND HOTEL & THE GRAND ATRIUM MALL</span>
-                <h2>어떤 체험부터 시작할까요?</h2>
-                <p>페이지 진입과 동시에 일인칭 자유 탐험이 시작됩니다. 호텔과 아트리움 몰을 언제든 한 번의 클릭으로 오갈 수 있습니다.</p>
+                <span class="eyebrow">MULTIPLAYER GRAND HOTEL & ATRIUM MALL</span>
+                <h2>멀티세션 입장</h2>
+                <p>세션 코드를 입력하거나 새 세션을 만들어 친구들과 함께 입장하세요. 접속 후 공유 링크로 바로 초대할 수 있습니다.</p>
               </div>
-              <button id="welcome-close" type="button" class="welcome-dismiss-btn">바로 둘러보기 (WASD)</button>
+              <button id="welcome-close" type="button" class="welcome-dismiss-btn">단독 체험으로 둘러보기</button>
             </div>
-            <div class="welcome-cards">
-              <article class="welcome-card hotel">
-                <div class="welcome-card-head">
-                  <span class="welcome-badge">B5 — 10F · GRAND HOTEL</span>
-                  <h3>🏨 그랜드 호텔 체험</h3>
-                  <p>1F 로비 체크인, 그랜드 카페, 301호 스마트 스위트, AI 서빙 로봇 딜리, 10F 루프탑 인피니티 풀까지 즐겨보세요.</p>
-                </div>
-                <button id="welcome-hotel-btn" type="button" class="welcome-primary-btn hotel">🏨 호텔 로비에서 체험 시작</button>
-                <div class="welcome-chips">
-                  <button type="button" class="welcome-chip" data-exp-spot="grand-cafe">☕ 1F 그랜드 카페</button>
-                  <button type="button" class="welcome-chip" data-exp-spot="room-301">🛏️ 3F 301호 스위트</button>
-                  <button type="button" class="welcome-chip" data-exp-spot="rooftop-pool">🏊 10F 루프탑 풀</button>
-                </div>
-              </article>
 
-              <article class="welcome-card mall">
-                <div class="welcome-card-head">
-                  <span class="welcome-badge">M1F — M5F · GRAND ATRIUM MALL</span>
-                  <h3>🛍️ 그랜드 아트리움 몰 체험</h3>
-                  <p>14m 워터폴 가든과 별마당 도서관, 스카이브리지, 네온 볼링·팀랩 아트, IMAX 영화관 & 35m 슬라이드를 체험하세요.</p>
-                </div>
-                <button id="welcome-mall-btn" type="button" class="welcome-primary-btn mall">🛍️ 아트리움 몰에서 체험 시작</button>
-                <div class="welcome-chips">
-                  <button type="button" class="welcome-chip" data-exp-spot="mall-library">📚 M2F 별마당 도서관</button>
-                  <button type="button" class="welcome-chip" data-exp-spot="mall-skybridge">🌉 M3F 스카이브리지·볼링</button>
-                  <button type="button" class="welcome-chip" data-exp-spot="mall-cinema">🎬 M5F IMAX·35m 슬라이드</button>
-                </div>
-              </article>
+            <div class="welcome-wing-row">
+              <span class="welcome-wing-label">시작 위치</span>
+              <div class="welcome-wing-pills" role="group" aria-label="시작 체험 공간 선택">
+                <button id="welcome-wing-hotel" type="button" class="welcome-wing-btn active" aria-pressed="true">🏨 그랜드 호텔</button>
+                <button id="welcome-wing-mall" type="button" class="welcome-wing-btn" aria-pressed="false">🛍️ 아트리움 몰</button>
+              </div>
             </div>
-            <div class="welcome-mp-bar">
-              <button id="welcome-mp-btn" type="button" class="welcome-mp-btn">🌐 멀티세션 입장 (최대 10명 · 공개/비공개 방)</button>
+
+            <div class="welcome-session-box">
+              <div class="welcome-code-row">
+                <input id="welcome-code-input" type="text" maxlength="6" placeholder="6자리 세션 코드 입력 (예: A7K9PQ)" autocomplete="off" aria-label="6자리 세션 코드 입력">
+                <button id="welcome-join-code-btn" type="button" class="welcome-primary-btn hotel">🔑 코드로 입장</button>
+              </div>
+              <div class="welcome-entry-actions">
+                <button id="welcome-create-room-btn" type="button" class="welcome-secondary-btn">🔒 새 세션 만들기 (초대 코드 · 공유 링크)</button>
+                <button id="welcome-quick-join-btn" type="button" class="welcome-secondary-btn">⚡ 공개 세션 빠른 입장</button>
+              </div>
+              <div class="welcome-avatar-row">
+                <span>내 아바타: <strong id="welcome-avatar-label">네이비 수트</strong></span>
+                <button id="welcome-mp-btn" type="button" class="welcome-mp-mini-btn">🎨 아바타 · 방 설정</button>
+              </div>
+            </div>
+
+            <div class="welcome-mp-status-bar" role="status" aria-live="polite">
+              <span id="welcome-mp-status" class="welcome-mp-status">세션 코드를 입력하거나 새 세션을 만들어 시작하세요.</span>
+              <div class="welcome-mp-status-actions">
+                <button id="welcome-solo-btn" type="button" class="welcome-solo-btn" hidden>🏨 단독 체험으로 시작하기</button>
+              </div>
             </div>
           </div>
         </div>
 
         <div id="game-hud">
           <div class="game-location">
-            <span id="game-mode-eyebrow">THIRD PERSON</span>
-            <strong id="player-location">1층 승강장</strong>
-            <small id="game-lift-state">엘리베이터 1층 · 대기</small>
-            <small id="vip-tier-badge" class="vip-tier-badge">✨ CLASSIC · 0 PTS · ⚡85%</small>
-            <small id="vip-quest-tracker" class="vip-quest-tracker">🎯 미션 (0/6): 웰컴 투 그랜드 호텔</small>
+            <div class="loc-head">
+              <strong id="player-location">1층 승강장</strong>
+              <span id="game-mode-eyebrow" class="mode-badge">THIRD PERSON</span>
+            </div>
+            <div class="loc-meta">
+              <small id="game-lift-state">엘리베이터 1층 · 대기</small>
+              <small id="vip-tier-badge" class="vip-tier-badge">✨ CLASSIC · 0 PTS · ⚡85%</small>
+            </div>
+            <button id="vip-quest-tracker" type="button" class="vip-quest-tracker" title="클릭하여 투어 가이드 및 미션 열기">🎯 미션 (0/6): 웰컴 투 그랜드 호텔</button>
             <div id="mp-status-pill" class="mp-status-pill" hidden>
               <span id="mp-status-text">🟢 1/10 · 투숙객</span>
-              <button id="mp-code-chip" type="button" class="mp-code-chip" hidden title="클릭해 초대 코드 복사">CODE</button>
+              <button id="mp-code-chip" type="button" class="mp-code-chip" hidden title="클릭해 세션 코드 복사">CODE</button>
+              <button id="mp-share-link-btn" type="button" class="mp-mini-btn share" hidden title="클릭해 공유 링크 복사">🔗 링크</button>
               <button id="mp-comm-toggle-btn" type="button" class="mp-mini-btn comm" title="정형 대화 및 이모트 열기/닫기 (T)">💬 대화</button>
               <button id="mp-avatar-open-btn" type="button" class="mp-mini-btn" title="아바타 변경">아바타</button>
               <button id="mp-leave-btn" type="button" class="mp-mini-btn danger">나가기</button>
@@ -162,19 +130,96 @@
           </div>
 
           <div class="game-tools">
-            <button id="hud-hotel-exp" type="button" class="hud-exp-btn fullscreen-only active" aria-pressed="true" title="그랜드 호텔 1F 로비로 이동">🏨 호텔 체험</button>
-            <button id="hud-mall-exp" type="button" class="hud-exp-btn fullscreen-only" aria-pressed="false" title="그랜드 아트리움 몰 M1F 중정으로 이동">🛍️ 몰 체험</button>
+            <button id="hud-hotel-exp" type="button" class="hud-exp-btn fullscreen-only active" aria-pressed="true" title="그랜드 호텔 1F 로비로 이동">🏨 호텔</button>
+            <button id="hud-mall-exp" type="button" class="hud-exp-btn fullscreen-only" aria-pressed="false" title="그랜드 아트리움 몰 M1F 중정으로 이동">🛍️ 몰</button>
             <button id="guide-button" title="호텔·몰 투어 가이드 & 빠른 이동 (G / Tab)">투어 가이드 · 0/6</button>
             <button id="floor-directory-button" title="전 층별 안내도 & 빠른 이동 (M / F)">층별 안내도 (M)</button>
-            <button id="game-time-of-day" title="시간대 분위기 전환">☀️ 주간</button>
-            <button id="game-weather" title="날씨 & 스카이 파티클 전환">✨ 맑음</button>
-            <button id="game-quality" type="button" title="그래픽 화질 전환 (저화질/표준/고화질)">✨ 표준</button>
-            <button id="game-camera-mode" type="button" class="third-person" aria-pressed="true" title="시점 전환 (3인칭 / 1인칭 · 단축키 V)">🎥 3인칭</button>
             <button id="keycard-button" hidden>키카드 · 301</button>
-            <button id="game-fullscreen" aria-pressed="false">전체화면</button>
-            <button id="game-lock">마우스 고정</button>
-            <button id="game-exit" class="simulator-backend" hidden>관찰 모드</button>
+            <button id="hud-settings-btn" type="button" class="settings-trigger-btn fullscreen-only" aria-expanded="false" aria-controls="settings-panel" title="시점 · 환경 · 음향 · 화면 표시 설정">⚙️ 설정</button>
           </div>
+
+          <aside id="settings-panel" class="settings-panel" role="dialog" aria-label="체험 통합 설정" hidden>
+            <div class="settings-header">
+              <strong>⚙️ 체험 설정</strong>
+              <button id="settings-close-btn" type="button" class="settings-close-btn" aria-label="설정 닫기">✕</button>
+            </div>
+            <div class="settings-body">
+              <section class="settings-section">
+                <span class="settings-section-title">시점 & 화면</span>
+                <div class="settings-row">
+                  <span class="settings-label">카메라 시점 <kbd>V</kbd></span>
+                  <button id="game-camera-mode" type="button" class="third-person settings-action-btn" aria-pressed="true" title="시점 전환 (3인칭 / 1인칭 · 단축키 V)">🎥 3인칭</button>
+                </div>
+                <div class="settings-row">
+                  <span class="settings-label">그래픽 화질</span>
+                  <button id="game-quality" type="button" class="settings-action-btn" title="그래픽 화질 전환 (저화질/표준/고화질)">✨ 표준</button>
+                </div>
+                <div class="settings-row">
+                  <span class="settings-label">마우스 시점 고정</span>
+                  <button id="game-lock" type="button" class="settings-action-btn">마우스 고정</button>
+                </div>
+                <div class="settings-row">
+                  <span class="settings-label">전체화면</span>
+                  <button id="game-fullscreen" type="button" class="settings-action-btn" aria-pressed="false">전체화면</button>
+                </div>
+              </section>
+
+              <section class="settings-section">
+                <span class="settings-section-title">환경 분위기</span>
+                <div class="settings-row">
+                  <span class="settings-label">시간대 조명</span>
+                  <button id="game-time-of-day" type="button" class="settings-action-btn" title="시간대 분위기 전환">☀️ 주간</button>
+                </div>
+                <div class="settings-row">
+                  <span class="settings-label">날씨 효과</span>
+                  <button id="game-weather" type="button" class="settings-action-btn" title="날씨 & 스카이 파티클 전환">✨ 맑음</button>
+                </div>
+              </section>
+
+              <section class="settings-section">
+                <span class="settings-section-title">오디오 & 안내</span>
+                <div class="settings-row">
+                  <span class="settings-label">엘리베이터 음성 안내</span>
+                  <button id="sound" type="button" class="settings-action-btn" aria-pressed="false">음성 안내 켜기</button>
+                </div>
+                <div class="settings-row settings-row-col">
+                  <div class="settings-range-head">
+                    <label for="voice-volume" class="settings-label">안내 음량</label>
+                    <output id="voice-volume-value" class="settings-output">65%</output>
+                  </div>
+                  <input id="voice-volume" class="settings-range" type="range" min="0" max="100" value="65" aria-label="안내 음량">
+                </div>
+                <label class="settings-toggle-row" title="음성 안내 전체가 재생될 수 있도록 문 열림 유지 시간을 연장합니다">
+                  <span class="settings-label">문 열림 대기 연장</span>
+                  <input id="voice-extend-dwell" type="checkbox" checked>
+                </label>
+              </section>
+
+              <section class="settings-section">
+                <span class="settings-section-title">화면 표시 (HUD)</span>
+                <label class="settings-toggle-row">
+                  <span class="settings-label">단축키 안내 바 표시</span>
+                  <input id="setting-show-keys" type="checkbox">
+                </label>
+                <label class="settings-toggle-row">
+                  <span class="settings-label">화면 이동 패드 표시</span>
+                  <input id="setting-show-pad" type="checkbox">
+                </label>
+                <label class="settings-toggle-row">
+                  <span class="settings-label">실시간 미니맵 표시</span>
+                  <input id="setting-show-minimap" type="checkbox" checked>
+                </label>
+              </section>
+
+              <section class="settings-section">
+                <span class="settings-section-title">시스템</span>
+                <div class="settings-row">
+                  <span class="settings-label">체험 상태</span>
+                  <button id="reset" type="button" class="settings-action-btn danger">초기화</button>
+                </div>
+              </section>
+            </div>
+          </aside>
 
           <div id="game-toast" class="game-toast" role="status" aria-live="polite" hidden>
             <span id="game-toast-badge" class="toast-badge">🏆 QUEST COMPLETE</span>
@@ -224,160 +269,8 @@
             <button id="mp-rally-close-btn" type="button" class="mp-mini-btn" aria-label="투어 소집 닫기">✕</button>
           </div>
         </div>
-
-        <div class="scene-caption simulator-backend" hidden>
-          <span id="view-caption">승강장 · 카 위치 따라가기</span>
-          <small>드래그 회전 · 스크롤 확대</small>
-        </div>
-
-        <div class="level-overlay simulator-backend" hidden>
-          <span id="big-direction">—</span>
-          <strong id="big-floor">1</strong>
-          <span>FLOOR</span>
-        </div>
-      </div>
-
-      <div class="motion-stats simulator-backend" hidden>
-        <div>
-          <span>운행 속도</span>
-          <strong id="speed-value">0.00 <small>m/s</small></strong>
-        </div>
-        <div>
-          <span>다음 정차</span>
-          <strong id="target-value">—</strong>
-        </div>
-        <div>
-          <span>출입문</span>
-          <strong id="door-value">닫힘</strong>
-        </div>
-        <div class="play-controls">
-          <button id="pause" class="pause" aria-pressed="false" aria-label="시뮬레이션 일시정지">Ⅱ</button>
-          <select id="time-scale" aria-label="시뮬레이션 재생 속도">
-            <option value="1">1× 속도</option>
-            <option value="2">2× 속도</option>
-            <option value="4">4× 속도</option>
-          </select>
-        </div>
-      </div>
-
-      <div class="queue-area simulator-backend" hidden>
-        <span>대기 요청</span>
-        <div id="queue">
-          <span class="empty">층 버튼을 눌러 운행을 시작하세요.</span>
-        </div>
-      </div>
-    </section>
-
-    <aside class="right-panel simulator-backend" hidden>
-      <section class="cabin-panel panel">
-        <div class="section-heading">
-          <div>
-            <span class="eyebrow">CAR OPERATING PANEL</span>
-            <h2 id="cop-panel-title">내부 조작반</h2>
-          </div>
-          <span class="capacity">13인승<br>1,000 kg</span>
-        </div>
-
-        <div class="lift-selector" role="group" aria-label="조작 엘리베이터 선택">
-          <button id="select-hotel-lift" type="button" class="active" aria-pressed="true">🏨 호텔 (B5–10F)</button>
-          <button id="select-mall-lift" type="button" aria-pressed="false">🛍️ 쇼핑몰 (B5–M5F)</button>
-        </div>
-
-        <div class="digital-display">
-          <span id="panel-direction">—</span>
-          <strong id="panel-floor">1</strong>
-          <div>
-            <span id="panel-state">READY</span>
-            <small id="cabin-load">0명 · 0kg (0%)</small>
-          </div>
-        </div>
-
-        <div id="car-buttons" class="car-buttons" aria-label="목적층 선택"></div>
-
-        <div class="door-buttons">
-          <button id="open-door" title="문 열림"><span>◀│▶</span>열림</button>
-          <button id="close-door" title="문 닫힘"><span>▶│◀</span>닫힘</button>
-          <button id="alarm" class="alarm-button" aria-pressed="false"><span>🚨</span>비상 호출</button>
-        </div>
-
-        <div class="cabin-utility-buttons" aria-label="카 내부 환경 및 편의 제어">
-          <button id="cabin-light" type="button" title="카 내부 조명 분위기 전환">💡 무드조명</button>
-          <button id="cabin-fan" type="button" class="active" aria-pressed="true" title="카 공기청정 환기 팬 풍량 전환">🌀 청정환기</button>
-          <button id="cabin-music" type="button" class="active" aria-pressed="true" title="카 라운지 배경음악 전환/음소거">🎵 라운지음향</button>
-          <button id="cabin-intercom" type="button" title="관제실/컨시어지 직통 인터폰">🎙️ 인터폰</button>
-          <button id="cabin-clear" type="button" title="선택된 내부 목적층 일괄 취소">✕ 선택취소</button>
-        </div>
-
-        <div class="accessible-cop-box" role="region" aria-label="우측면 장애인용 가로형 조작반">
-          <div class="accessible-cop-head">
-            <button id="accessible-mode" type="button" class="accessible-badge-btn" aria-pressed="false" title="장애인 배려 운전 전환 (문 열림 7.5초 연장 · 저속 안전 닫힘)">
-              <span class="acc-symbol">♿</span>
-              <span>우측 가로형 장애인용 조작반</span>
-              <small>배려 연장</small>
-            </button>
-            <button id="accessible-open" type="button" class="accessible-open-btn" title="장애인용 문 열림 연장 (7.5초)">◀│▶ 연장열림</button>
-          </div>
-          <div id="accessible-car-buttons" class="accessible-car-buttons" aria-label="장애인용 가로형 층 선택 버튼"></div>
-        </div>
-
-        <div class="tenkey-cop-box" role="region" aria-label="반대편 좌측 10키 디지털 조작반">
-          <div class="tenkey-cop-head">
-            <div class="tenkey-title">
-              <span>🔢 반대편 10키 조작반</span>
-              <small>B+1~5 · 1~9 · 1→0(10F)</small>
-            </div>
-            <strong id="tenkey-display" class="tenkey-display" aria-live="polite">READY</strong>
-          </div>
-          <div id="tenkey-buttons" class="tenkey-buttons" aria-label="10키 층 번호 입력 버튼"></div>
-        </div>
-
-        <button id="vip-mode" class="sensor-button vip-button" aria-pressed="false">
-          <span class="sensor-icon">★</span>
-          <span>VIP 직통 운행 (외부 호출 패스)</span>
-          <span class="switch"></span>
-        </button>
-
-        <button id="obstruction" class="sensor-button" aria-pressed="false">
-          <span class="sensor-icon">⌁</span>
-          <span>문 끼임 감지 테스트</span>
-          <span class="switch"></span>
-        </button>
-
-        <p id="control-hint" class="control-hint" role="status">목적층을 선택하세요. (선택된 층 재클릭 시 취소)</p>
-      </section>
-
-      <section class="telemetry panel">
-        <div class="section-heading">
-          <div>
-            <span class="eyebrow">CONTROLLER</span>
-            <h2>제어반 상태</h2>
-          </div>
-          <span id="controller-led" class="status-led"></span>
-        </div>
-        <div class="signal-row"><span>도어 인터록</span><b id="interlock">잠금</b></div>
-        <div class="signal-row"><span>구동 인버터</span><b id="drive">대기</b></div>
-        <div class="signal-row"><span>브레이크</span><b id="brake">체결</b></div>
-        <div class="signal-row"><span>감지선</span><b id="sensor">정상</b></div>
-        <div class="signal-row"><span>하중 센서</span><b id="load-sensor">0kg (0%)</b></div>
-        <div class="signal-row"><span>카 내부 환경</span><b id="cabin-env">웜 샴페인 골드 · AUTO</b></div>
-        <div class="signal-row"><span>제어 상태</span><b id="logic-state">IDLE</b></div>
-      </section>
-    </aside>
-
-    <section class="event-panel panel simulator-backend" hidden>
-      <div class="event-title">
-        <span class="eyebrow">EVENT LOG</span>
-        <h2>운행 기록</h2>
-        <span id="event-clock">00:00</span>
-      </div>
-      <div id="events" aria-label="최근 운행 기록"></div>
     </section>
   </main>
-
-  <footer class="simulator-backend" hidden>
-    <span>그랜드 호텔 · 그랜드 아트리움 몰 · 301호 객실 · 10층 루프탑 풀 · M5F IMAX 시네마</span>
-    <span>WASD / 방향키 / 터치 패드 / 투어 가이드로 즐기는 3D 호텔 & 몰 체험</span>
-  </footer>
 
   <dialog id="keycard-dialog" class="keycard-dialog">
     <button id="keycard-close" aria-label="키카드 닫기">닫기</button>
@@ -496,14 +389,15 @@
       </div>
       <ul id="mp-player-list" class="mp-player-list" aria-label="참여자 목록 및 뮤트·신고"></ul>
       <div class="mp-active-actions">
-        <button id="mp-copy-code-btn" type="button" class="mp-secondary-btn" hidden>📋 초대 코드 복사</button>
-        <button id="mp-modal-leave-btn" type="button" class="mp-danger-btn">🚪 세션 나가기 (오프라인 전환)</button>
+        <button id="mp-copy-code-btn" type="button" class="mp-secondary-btn" hidden>📋 세션 코드 복사</button>
+        <button id="mp-copy-link-btn" type="button" class="mp-secondary-btn" hidden>🔗 공유 링크 복사</button>
+        <button id="mp-modal-leave-btn" type="button" class="mp-danger-btn">🚪 세션 나가기 (단독 체험)</button>
       </div>
     </div>
 
     <div id="mp-dialog-status" class="mp-dialog-status" role="status" aria-live="polite" hidden></div>
   </dialog>
 
-  <script type="module" src="./app.js?v=2.1.0"></script>
+  <script type="module" src="./app.js?v=2.4.0"></script>
 </body>
 </html>

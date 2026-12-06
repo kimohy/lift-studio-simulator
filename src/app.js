@@ -109,7 +109,7 @@ const clock = (t) =>
   `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
 function say(text) {
-  $('control-hint').textContent = text;
+  if ($('control-hint')) $('control-hint').textContent = text;
 }
 
 const emergencyAlarm = new EmergencyAlarm();
@@ -600,170 +600,22 @@ function act(action, floor, direction, data) {
   updateUI();
 }
 
-const rowButtons = [];
-const rowElements = [];
-const carButtons = [];
-const accCarButtons = [];
-const tenKeyButtons = [];
-
-for (let i = 14; i >= 0; i--) {
-  const meta = floorMeta(i, FLOORS[i]);
-  const row = document.createElement('div');
-  row.className = 'floor-row' + (i < 5 ? ' basement' : '');
-  row.dataset.floor = i;
-  row.title = meta.title;
-  row.innerHTML = `<span class="floor-name">${FLOORS[i]}<small>F</small><small class="floor-purpose">${meta.badge}</small></span><span class="floor-track"><span class="car-marker"></span></span><div class="hall-controls"></div>`;
-
-  for (const dir of [1, -1]) {
-    const b = document.createElement('button');
-    b.textContent = dir === 1 ? '▲' : '▼';
-    b.disabled = (dir === 1 && i === 14) || (dir === -1 && i === 0);
-    b.setAttribute('aria-label', `${FLOORS[i]}층 ${dir === 1 ? '상행' : '하행'} 호출`);
-    b.setAttribute('aria-pressed', 'false');
-    b.addEventListener('click', () => act('hall', i, dir, { fromSidebar: true }));
-    row.querySelector('.hall-controls').append(b);
-    rowButtons.push({ b, i, dir });
-  }
-  const marker = row.querySelector('.car-marker');
-  rowElements.push({ row, floor: i, marker });
-  $('floor-list').append(row);
-}
-
-for (const i of [12, 13, 14, 9, 10, 11, 6, 7, 8, 3, 4, 5, 0, 1, 2]) {
-  const meta = floorMeta(i, FLOORS[i]);
-  const b = document.createElement('button');
-  b.textContent = FLOORS[i];
-  b.dataset.carFloor = i;
-  b.title = `${meta.title} (다시 클릭 시 취소)`;
-  b.className = i === 5 ? 'home' : '';
-  b.setAttribute('aria-label', `${FLOORS[i]}층 목적지`);
-  b.setAttribute('aria-pressed', 'false');
-  b.addEventListener('click', () => act('car', i, 0, { fromSidebar: true }));
-  $('car-buttons').append(b);
-  carButtons.push({ b, i });
-}
-
-if ($('accessible-car-buttons')) {
-  for (const i of [5, 6, 7, 8, 9, 10, 11, 12, 0, 1, 2, 3, 4, 13, 14]) {
-    const meta = floorMeta(i, FLOORS[i]);
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.textContent = FLOORS[i];
-    b.dataset.accFloor = i;
-    b.title = `♿ 장애인용 가로형 버튼 · ${meta.title} (문 열림 7.5초 연장)`;
-    b.className = i === 5 ? 'home' : '';
-    b.setAttribute('aria-label', `장애인용 ${FLOORS[i]}층 목적지`);
-    b.setAttribute('aria-pressed', 'false');
-    b.addEventListener('click', () => act('car', i, 0, { accessible: true, fromSidebar: true }));
-    $('accessible-car-buttons').append(b);
-    accCarButtons.push({ b, i });
-  }
-}
-
-if ($('tenkey-buttons')) {
-  const tenKeySpecs = [
-    { key: '1', label: '1', sub: '1F/10F', title: '1층 (이어서 0 입력 시 10층)' },
-    { key: '2', label: '2', sub: '2F', title: '2층 선택/취소' },
-    { key: '3', label: '3', sub: '3F', title: '3층 (301호) 선택/취소' },
-    { key: '4', label: '4', sub: '4F', title: '4층 선택/취소' },
-    { key: '5', label: '5', sub: '5F', title: '5층 선택/취소' },
-    { key: '6', label: '6', sub: '6F', title: '6층 선택/취소' },
-    { key: '7', label: '7', sub: '7F', title: '7층 선택/취소' },
-    { key: '8', label: '8', sub: '8F', title: '8층 선택/취소' },
-    { key: '9', label: '9', sub: '9F', title: '9층 선택/취소' },
-    { key: 'B', label: 'B', sub: '지하', title: '지하 층 접두키 (B 입력 후 1~5)', cls: 'tenkey-prefix' },
-    { key: '0', label: '0', sub: '10F', title: '10층 (1→0 또는 단독 입력)' },
-    { key: 'ENT', label: '↵', sub: '확인', title: '입력 번호 즉시 확정 (1층 확정)', cls: 'tenkey-enter' },
-    { key: 'CLR', label: '✕ 입력 초기화 / 전체 취소 (CLR)', sub: '', title: '입력 중인 번호 초기화 또는 목적층 일괄 취소', cls: 'tenkey-clear' },
-  ];
-  for (const spec of tenKeySpecs) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.dataset.tenkey = spec.key;
-    b.title = `🔢 10키 조작반 · ${spec.title}`;
-    if (spec.cls) b.className = spec.cls;
-    b.innerHTML = spec.sub ? `<span>${spec.label}</span><small>${spec.sub}</small>` : `<span>${spec.label}</span>`;
-    b.setAttribute('aria-label', `10키 ${spec.title}`);
-    b.addEventListener('click', () => act('tenKey', 0, 0, { key: spec.key, fromSidebar: true }));
-    $('tenkey-buttons').append(b);
-    tenKeyButtons.push({ b, key: spec.key });
-  }
-}
-
-$('open-door').onclick = () => act('open', 0, 0, { fromSidebar: true });
-$('close-door').onclick = () => act('close', 0, 0, { fromSidebar: true });
-$('alarm').onclick = () => act('alarm', 0, 0, { fromSidebar: true });
-
-if ($('accessible-mode')) {
-  $('accessible-mode').onclick = () => act('cabinAccessible', 0, 0, { fromSidebar: true });
-}
-if ($('accessible-open')) {
-  $('accessible-open').onclick = () => act('open', 0, 0, { accessible: true, fromSidebar: true });
-}
-if ($('vip-mode')) {
-  $('vip-mode').onclick = () => act('cabinVip', 0, 0, { fromSidebar: true });
-}
-if ($('cabin-light')) {
-  $('cabin-light').onclick = () => act('cabinLight', 0, 0, { fromSidebar: true });
-}
-if ($('cabin-fan')) {
-  $('cabin-fan').onclick = () => act('cabinFan', 0, 0, { fromSidebar: true });
-}
-if ($('cabin-music')) {
-  $('cabin-music').onclick = () => act('cabinMusic', 0, 0, { fromSidebar: true });
-}
-if ($('cabin-intercom')) {
-  $('cabin-intercom').onclick = () => act('cabinIntercom', 0, 0, { fromSidebar: true });
-}
-if ($('cabin-clear')) {
-  $('cabin-clear').onclick = () => {
-    sfx.playButton();
-    const targetCtrl = getActiveController();
-    const count = commands.send({ type: 'clearCarCalls', lift: liftId(targetCtrl) });
-    const msg = count > 0 ? `내부 목적층 선택 ${count}건을 모두 취소했습니다.` : '취소할 내부 목적층 호출이 없습니다.';
-    say(msg);
-    if (game?.active) game.message(msg);
-    updateUI();
-  };
-}
-
-function selectActiveLift(id, silent = false) {
+function selectActiveLift(id) {
   activeLift = id === 'mall' ? 'mall' : 'hotel';
-  const isMall = activeLift === 'mall';
-  $('select-hotel-lift')?.classList.toggle('active', !isMall);
-  $('select-hotel-lift')?.setAttribute('aria-pressed', String(!isMall));
-  $('select-mall-lift')?.classList.toggle('active', isMall);
-  $('select-mall-lift')?.setAttribute('aria-pressed', String(isMall));
-  setText('cop-panel-title', isMall ? '내부 조작반 · 몰 (B5–M5F)' : '내부 조작반');
-  queueKey = '';
-  eventKey = '';
-  if (!silent) {
-    say(
-      isMall
-        ? '🛍️ 쇼핑몰 전망 엘리베이터(B5–M5F 시네마) 제어 패널로 전환했습니다.'
-        : '🏨 호텔 메인 엘리베이터(B5–10F) 제어 패널로 전환했습니다.'
-    );
-  }
-  updateUI();
 }
-if ($('select-hotel-lift')) $('select-hotel-lift').onclick = () => selectActiveLift('hotel');
-if ($('select-mall-lift')) $('select-mall-lift').onclick = () => selectActiveLift('mall');
 
 function handleCycleTimeOfDay() {
   if (!view) return;
   sfx.playButton();
   const mode = view.cycleTimeOfDay(controller);
   const label = mode.icon ? `${mode.icon} ${mode.label}` : mode.label;
-  setText('time-of-day', label);
   setText('game-time-of-day', label);
-  say(`호텔 시간대 조명을 '${label}' 모드로 전환했습니다.`);
   if (game?.active) {
     game.message(`시간대 분위기 전환: ${label}`);
     game.messageUntil = performance.now() + 3500;
   }
 }
 
-if ($('time-of-day')) $('time-of-day').onclick = handleCycleTimeOfDay;
 if ($('game-time-of-day')) $('game-time-of-day').onclick = handleCycleTimeOfDay;
 
 function syncQualityButton(preset) {
@@ -796,54 +648,164 @@ if ($('game-camera-mode')) {
     game?.toggleCameraMode?.({ announce: true });
   };
 }
-if ($('topbar-guide')) {
-  $('topbar-guide').onclick = () => {
-    if (!game?.active) game?.enter();
-    game?.openConciergeGuide(true);
-  };
-}
-if ($('toggle-backend')) {
-  $('toggle-backend').onclick = () => {
-    const show = !document.body.classList.contains('show-simulator-backend');
-    window.liftStudio.setSimulatorBackendVisible(show);
-    $('toggle-backend').setAttribute('aria-pressed', String(show));
-    $('toggle-backend').classList.toggle('active', show);
+// HUD prefs and unified panel state
+
+const HUD_PREFS_KEY = 'liftStudio.hudPrefs';
+
+function defaultHudPrefs() {
+  let coarse = false;
+  try {
+    coarse = Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
+  } catch {}
+  return {
+    showKeys: false,
+    showPad: coarse,
+    showMinimap: true,
   };
 }
 
-$('obstruction').onclick = () => {
-  const c = getActiveController();
-  commands.send({
-    type: 'setObstruction',
-    lift: liftId(c),
-    on: !c.obstructionSources.has('manual'),
-    source: 'manual',
-  });
-  say(
-    c.obstructionSources.has('manual')
-      ? '감지선을 차단했습니다. 문이 닫히면 다시 열립니다.'
-      : `감지선이 복구되었습니다. ${c.doorDwellSeconds}초 후 문이 닫힙니다.`
-  );
-  updateUI();
-};
-
-$('pause').onclick = () => {
-  if (mpClient?.status === 'connected' || mpClient?.status === 'reconnecting') {
-    say('멀티세션에서는 시뮬레이션을 일시정지할 수 없습니다.');
-    return;
+function loadHudPrefs() {
+  const defaults = defaultHudPrefs();
+  try {
+    const raw = window.localStorage?.getItem(HUD_PREFS_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return defaults;
+    return {
+      showKeys: typeof parsed.showKeys === 'boolean' ? parsed.showKeys : defaults.showKeys,
+      showPad: typeof parsed.showPad === 'boolean' ? parsed.showPad : defaults.showPad,
+      showMinimap: typeof parsed.showMinimap === 'boolean' ? parsed.showMinimap : defaults.showMinimap,
+    };
+  } catch {
+    return defaults;
   }
-  const next = !controller.paused;
-  controller.paused = next;
-  mallController.paused = next;
-  mallControllerB.paused = next;
-  if (next) stopChime();
-  announcer.observe(observedAnnouncementCtrl);
-  updateUI();
-};
+}
 
-$('time-scale').onchange = (e) => {
-  rate = Number(e.target.value);
-};
+function saveHudPrefs(prefs) {
+  try {
+    window.localStorage?.setItem(HUD_PREFS_KEY, JSON.stringify(prefs));
+  } catch {}
+}
+
+function applyHudPrefs(prefs) {
+  document.body.classList.toggle('show-key-hints', Boolean(prefs.showKeys));
+  document.body.classList.toggle('show-touch-pad', Boolean(prefs.showPad));
+  document.body.classList.toggle('hide-minimap', !prefs.showMinimap);
+  if ($('setting-show-keys')) $('setting-show-keys').checked = Boolean(prefs.showKeys);
+  if ($('setting-show-pad')) $('setting-show-pad').checked = Boolean(prefs.showPad);
+  if ($('setting-show-minimap')) $('setting-show-minimap').checked = Boolean(prefs.showMinimap);
+}
+
+const hudPrefs = loadHudPrefs();
+applyHudPrefs(hudPrefs);
+
+for (const [id, key] of [
+  ['setting-show-keys', 'showKeys'],
+  ['setting-show-pad', 'showPad'],
+  ['setting-show-minimap', 'showMinimap'],
+]) {
+  const el = $(id);
+  if (el) {
+    el.onchange = (e) => {
+      hudPrefs[key] = Boolean(e.target.checked);
+      applyHudPrefs(hudPrefs);
+      saveHudPrefs(hudPrefs);
+    };
+  }
+}
+
+function setQuickTravelOpen(open) {
+  const menu = $('quick-travel-menu');
+  const btn = $('quick-travel-btn');
+  if (!menu) return;
+  const next = Boolean(open);
+  if (next) setSettingsOpen(false);
+  menu.hidden = !next;
+  if (btn) {
+    btn.setAttribute('aria-expanded', String(next));
+    btn.classList.toggle('active', next);
+  }
+}
+
+function setSettingsOpen(open) {
+  const panel = $('settings-panel');
+  if (!panel) return;
+  const next = Boolean(open);
+  if (next) {
+    setQuickTravelOpen(false);
+    if (document.pointerLockElement) {
+      try {
+        document.exitPointerLock();
+      } catch {}
+    }
+  }
+  panel.hidden = !next;
+  for (const btnId of ['topbar-settings-btn', 'hud-settings-btn']) {
+    const btn = $(btnId);
+    if (btn) {
+      btn.setAttribute('aria-expanded', String(next));
+      btn.classList.toggle('active', next);
+    }
+  }
+}
+
+if ($('topbar-settings-btn')) {
+  $('topbar-settings-btn').onclick = (e) => {
+    e.stopPropagation();
+    setSettingsOpen($('settings-panel')?.hidden !== false);
+  };
+}
+if ($('hud-settings-btn')) {
+  $('hud-settings-btn').onclick = (e) => {
+    e.stopPropagation();
+    setSettingsOpen($('settings-panel')?.hidden !== false);
+  };
+}
+if ($('settings-close-btn')) {
+  $('settings-close-btn').onclick = () => setSettingsOpen(false);
+}
+if ($('quick-travel-btn')) {
+  $('quick-travel-btn').onclick = (e) => {
+    e.stopPropagation();
+    setQuickTravelOpen($('quick-travel-menu')?.hidden !== false);
+  };
+}
+for (const spotBtn of document.querySelectorAll('#quick-travel-menu [data-exp-spot]')) {
+  spotBtn.addEventListener('click', () => setQuickTravelOpen(false));
+}
+if ($('vip-quest-tracker')) {
+  $('vip-quest-tracker').onclick = () => {
+    game?.openConciergeGuide?.();
+  };
+}
+
+document.addEventListener('pointerdown', (e) => {
+  const target = e.target;
+  const settingsPanel = $('settings-panel');
+  if (settingsPanel && !settingsPanel.hidden) {
+    const insideSettings =
+      settingsPanel.contains(target) ||
+      target?.closest?.('#topbar-settings-btn, #hud-settings-btn');
+    if (!insideSettings) setSettingsOpen(false);
+  }
+  const travelMenu = $('quick-travel-menu');
+  if (travelMenu && !travelMenu.hidden) {
+    const insideTravel =
+      travelMenu.contains(target) || target?.closest?.('#quick-travel-btn');
+    if (!insideTravel) setQuickTravelOpen(false);
+  }
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Escape') {
+    if ($('settings-panel') && !$('settings-panel').hidden) {
+      setSettingsOpen(false);
+    }
+    if ($('quick-travel-menu') && !$('quick-travel-menu').hidden) {
+      setQuickTravelOpen(false);
+    }
+  }
+});
 
 $('sound').onclick = () => {
   sound = !sound;
@@ -853,7 +815,7 @@ $('sound').onclick = () => {
   announcer.tune(controller);
   announcer.tune(mallController);
   announcer.tune(mallControllerB);
-  $('voice-panel').hidden = !sound;
+  if ($('voice-panel')) $('voice-panel').hidden = !sound;
   $('sound').textContent = sound ? '음성 안내 끄기' : '음성 안내 켜기';
   $('sound').setAttribute('aria-pressed', String(sound));
   if (sound) {
@@ -890,45 +852,30 @@ document.addEventListener('visibilitychange', () => {
 
 $('reset').onclick = () => {
   if (mpClient?.status === 'connected' || mpClient?.status === 'reconnecting') {
-    say('멀티세션 접속 중에는 공유 월드를 초기화할 수 없습니다.');
+    const msg = '멀티세션 접속 중에는 공유 월드를 초기화할 수 없습니다.';
+    say(msg);
+    if (game?.active) {
+      game.message(msg);
+      game.messageUntil = performance.now() + 3500;
+    }
     return;
   }
   commands.send({ type: 'resetLifts' });
   emergencyAlarm.stop();
   stopChime();
   rate = 1;
-  $('time-scale').value = '1';
   game?.reset();
   profileStore.clear();
   activeLift = 'hotel';
   lastAutoWing = 'hotel';
   observedAnnouncementCtrl = controller;
   announcer.reset(controller);
-  if (view && !game?.active) view.setView(view.view, controller);
-  say('1층 대기 상태로 초기화했습니다.');
+  if (game?.active) {
+    game.message('1층 대기 상태로 초기화했습니다.');
+    game.messageUntil = performance.now() + 3500;
+  }
   updateUI();
 };
-
-const captions = {
-  exterior: '호텔 · 그랜드 아트리움 몰 외관',
-  lobby: '승강장 · 카 위치 따라가기',
-  cabin: '탑승 시점 · 내부 버튼 직접 조작',
-  mall: '그랜드 아트리움 몰 · 중정·스카이브리지·사운즈 포레스트 (B5—M5F)',
-  shaft: 'B5—10F · 승강로와 균형추',
-  controller: '제어반 · 운행 상태 실시간 연동',
-};
-
-const viewButtons = [...document.querySelectorAll('[data-view]')];
-for (const b of viewButtons) {
-  b.onclick = () => {
-    for (const btn of viewButtons) {
-      btn.classList.toggle('selected', btn === b);
-      btn.setAttribute('aria-pressed', String(btn === b));
-    }
-    view?.setView(b.dataset.view, controller);
-    $('view-caption').textContent = captions[b.dataset.view];
-  };
-}
 
 window.addEventListener('keydown', (e) => {
   if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
@@ -956,227 +903,12 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-let queueKey = '';
-let eventKey = '';
-let lastSpeedText = '';
-
 function setText(id, value) {
   const el = $(id);
   if (el && el.textContent !== value) el.textContent = value;
 }
 
 function updateUI() {
-  const isMall = activeLift === 'mall';
-  const c = getActiveController();
-  const arrow = c.direction === 1 ? '↑' : c.direction === -1 ? '↓' : '—';
-  const fmtFloor = (idx) => (isMall && idx >= 5 ? mallFloorMeta(idx).mallCode : FLOORS[idx]);
-
-  setText('big-floor', fmtFloor(c.floor));
-  setText('panel-floor', fmtFloor(c.floor));
-  setText('big-direction', arrow);
-  setText('panel-direction', arrow);
-
-  setText('state-badge', c.paused ? '일시정지' : names[c.state]);
-  $('state-badge').classList.toggle('moving', c.state === 'moving');
-
-  setText(
-    'panel-state',
-    c.alarm
-      ? 'ALARM'
-      : c.paused
-        ? 'PAUSED'
-        : c.state === 'moving'
-          ? c.direction > 0
-            ? 'GOING UP'
-            : 'GOING DOWN'
-          : c.state === 'idle'
-            ? 'READY'
-            : c.state.toUpperCase()
-  );
-
-  const speedText = Math.abs(c.velocity).toFixed(2);
-  if (speedText !== lastSpeedText) {
-    lastSpeedText = speedText;
-    $('speed-value').innerHTML = `${speedText} <small>m/s</small>`;
-  }
-  const eta = c.target !== null ? c.etaToFloor(c.target) : null;
-  setText('target-value', c.target !== null ? `${fmtFloor(c.target)}${eta ? ` (${eta}s)` : ''}` : '—');
-  setText('door-value', c.door === 0 ? '닫힘' : c.door === 1 ? '열림' : `${Math.round(c.door * 100)}%`);
-
-  setText('interlock', c.door === 0 ? '잠금' : '해제');
-  setText('drive', c.state === 'moving' ? (c.direction > 0 ? '상행 구동' : '하행 구동') : '대기');
-  setText('brake', c.state === 'moving' ? '해제' : '체결');
-  setText('sensor', c.obstruction ? '차단 감지' : '정상');
-  setText('cabin-env', `${c.cabinLightMode.label} · ${c.cabinFanMode.id.toUpperCase()}`);
-  setText('logic-state', c.vipMode ? `${c.state.toUpperCase()} · VIP` : c.state.toUpperCase());
-
-  $('sensor').classList.toggle('warn', c.obstruction);
-  $('interlock').classList.toggle('warn', c.door > 0);
-  $('controller-led').style.background = c.alarm ? 'var(--red)' : 'var(--cyan)';
-
-  $('pause').textContent = c.paused ? '▶' : 'Ⅱ';
-  $('pause').setAttribute('aria-pressed', String(c.paused));
-  $('pause').setAttribute('aria-label', c.paused ? '시뮬레이션 재생' : '시뮬레이션 일시정지');
-  document.body.classList.toggle('paused', c.paused);
-
-  for (const { b, i } of carButtons) {
-    const allowed = !isMall || MALL_VALID_FLOORS.includes(i);
-    const active = allowed && c.car.has(i);
-    const label = isMall && allowed && i >= 5 ? mallFloorMeta(i).mallCode : FLOORS[i];
-    if (b.textContent !== label) b.textContent = label;
-    if (b.disabled !== !allowed) b.disabled = !allowed;
-    if (b._lastActive !== active) {
-      b._lastActive = active;
-      b.classList.toggle('active', active);
-      b.setAttribute('aria-pressed', String(active));
-    }
-  }
-
-  for (const { b, i } of accCarButtons) {
-    const allowed = !isMall || MALL_VALID_FLOORS.includes(i);
-    const active = allowed && c.car.has(i);
-    const label = isMall && allowed && i >= 5 ? mallFloorMeta(i).mallCode : FLOORS[i];
-    if (b.textContent !== label) b.textContent = label;
-    if (b.disabled !== !allowed) b.disabled = !allowed;
-    if (b._lastActive !== active) {
-      b._lastActive = active;
-      b.classList.toggle('active', active);
-      b.setAttribute('aria-pressed', String(active));
-    }
-  }
-
-  if ($('tenkey-display')) {
-    setText(
-      'tenkey-display',
-      c.tenKeyBuffer
-        ? `${c.tenKeyBuffer}_`
-        : c.tenKeyDisplay && c.tenKeyDisplay !== 'READY'
-          ? c.tenKeyDisplay
-          : `${fmtFloor(c.floor)} READY`
-    );
-  }
-  const mallDigitToFloor = { 1: 5, 2: 7, 3: 9, 4: 11, 5: 13 };
-  for (const { b, key } of tenKeyButtons) {
-    const disabled = isMall && (/^[6-9]$/.test(key) || key === '0');
-    if (b.disabled !== disabled) b.disabled = disabled;
-    const active =
-      !disabled &&
-      ((key === 'B' && c.tenKeyBuffer === 'B') ||
-        (key === '1' && (c.tenKeyBuffer === '1' || c.car.has(5))) ||
-        (!isMall && key === '0' && c.car.has(14)) ||
-        (isMall ? Boolean(mallDigitToFloor[key] && c.car.has(mallDigitToFloor[key])) : /^[2-9]$/.test(key) && c.car.has(Number(key) + 4)));
-    if (b._lastActive !== active) {
-      b._lastActive = active;
-      b.classList.toggle('active', active);
-    }
-  }
-
-  for (const { b, i, dir } of rowButtons) {
-    const atTop = dir === 1 && i === (isMall ? MALL_MAX_FLOOR : 14);
-    const outOfRange = (isMall && !MALL_VALID_FLOORS.includes(i)) || atTop || (dir === -1 && i === 0);
-    if (b.disabled !== outOfRange) b.disabled = outOfRange;
-    const active = !outOfRange && (dir === 1 ? c.up : c.down).has(i);
-    if (b._lastActive !== active) {
-      b._lastActive = active;
-      b.classList.toggle('active', active);
-      b.setAttribute('aria-pressed', String(active));
-    }
-  }
-
-  const continuousFloor = c.position / PITCH;
-  const subFloorOffset = continuousFloor - c.floor;
-  for (const { row, floor, marker } of rowElements) {
-    const mallValid = MALL_VALID_FLOORS.includes(floor);
-    const mallOut = isMall && !mallValid;
-    row.classList.toggle('mall-disabled', mallOut);
-    const purpose = row.querySelector('.floor-purpose');
-    if (purpose) {
-      const badgeText = isMall && mallValid
-        ? mallFloorMeta(floor, FLOORS[floor]).mallCode
-        : isMall
-          ? '보이드'
-          : floorMeta(floor, FLOORS[floor]).badge;
-      if (purpose.textContent !== badgeText) purpose.textContent = badgeText;
-    }
-    const isCurrent = !mallOut && floor === c.floor;
-    if (row._lastCurrent !== isCurrent) {
-      row._lastCurrent = isCurrent;
-      row.classList.toggle('current', isCurrent);
-    }
-    if (isCurrent && marker) {
-      const tf = `translateY(${(-subFloorOffset * 100).toFixed(1)}%)`;
-      if (marker._lastTf !== tf) {
-        marker._lastTf = tf;
-        marker.style.transform = tf;
-      }
-    }
-  }
-
-  const load = computeCabinLoad({
-    gameActive: !!game?.active,
-    player: game?.player ?? null,
-    npcs: game?.npcs ?? null,
-    robot: game?.robot ?? null,
-    cabinZone: isMall ? 'mallCabin' : 'cabin',
-  });
-  setText('cabin-load', load.summary);
-  setText('load-sensor', `${load.weightKg}kg (${load.percent}%)`);
-  $('load-sensor')?.classList.toggle('warn', load.percent >= 80);
-
-  for (const [id, on] of [
-    ['obstruction', c.obstructionSources.has('manual')],
-    ['alarm', c.alarm],
-    ['vip-mode', c.vipMode],
-    ['accessible-mode', c.accessibleMode],
-    ['cabin-light', c.cabinLightIndex > 0],
-    ['cabin-fan', c.cabinFanMode.speed > 0],
-    ['cabin-music', c.cabinMusicTrack.playing],
-    ['cabin-intercom', c.time < (c.intercomActiveUntil || 0)],
-  ]) {
-    if ($(id)) {
-      $(id).classList.toggle('active', on);
-      $(id).setAttribute('aria-pressed', String(on));
-    }
-  }
-
-  const pending = c.pending();
-  const q = pending.map((n) => `${n}:${c.car.has(n)}:${c.up.has(n)}:${c.down.has(n)}`).join(',');
-  if (queueKey !== q || !$('queue').children.length) {
-    queueKey = q;
-    $('queue').replaceChildren();
-    if (!pending.length) {
-      const e = document.createElement('span');
-      e.className = 'empty';
-      e.textContent = '등록된 호출이 없습니다.';
-      $('queue').append(e);
-    } else {
-      for (const n of pending) {
-        const e = document.createElement('span');
-        e.className = 'queue-chip';
-        e.textContent = fmtFloor(n) + (!isMall || n < 5 ? 'F' : '') + (c.up.has(n) ? ' ↑' : '') + (c.down.has(n) ? ' ↓' : '');
-        $('queue').append(e);
-      }
-    }
-  }
-
-  const ek = c.events
-    .slice(0, 3)
-    .map((e) => `${e.time}${e.message}`)
-    .join('|');
-  if (ek !== eventKey) {
-    eventKey = ek;
-    $('events').replaceChildren();
-    for (const event of c.events.slice(0, 3)) {
-      const e = document.createElement('div');
-      e.className = 'event ' + event.type;
-      const t = document.createElement('time');
-      t.textContent = clock(event.time);
-      const text = document.createElement('span');
-      text.textContent = event.message;
-      e.append(t, text);
-      $('events').append(e);
-    }
-  }
   if (sound && performance.now() >= voiceErrorUntil) {
     const prox = getElevatorAudioGain();
     setText(
@@ -1187,14 +919,6 @@ function updateUI() {
           ? `엘리베이터 근처 · 음량 ${Math.round(prox * 100)}%`
           : 'AI로 제작한 고정 안내 음성입니다.'
     );
-  }
-  setText('event-clock', clock(c.time));
-}
-
-function revealFallbackBackend() {
-  document.body.classList.add('show-simulator-backend');
-  for (const el of document.querySelectorAll('.simulator-backend')) {
-    el.hidden = false;
   }
 }
 
@@ -1234,22 +958,28 @@ try {
   view
     .load()
     .then(() => {
-      $('game-toggle').disabled = false;
+      if ($('game-toggle')) $('game-toggle').disabled = false;
       game.enter();
       const params = new URLSearchParams(window.location.search);
       if (params.get('wing') === 'mall' || window.location.hash === '#mall') {
+        setStartWing('mall');
         game.startMallExperience('mall-atrium');
+      }
+      const urlCode = cleanSessionCode(params.get('room') || params.get('code'));
+      if (urlCode && !mpAutoAttempted) {
+        mpAutoAttempted = true;
+        if ($('welcome-code-input')) $('welcome-code-input').value = urlCode;
+        if ($('mp-code-input')) $('mp-code-input').value = urlCode;
+        runMultiplayerJoin('code', { code: urlCode, fromShareLink: true });
       }
     })
     .catch((error) => {
       console.error(error);
-      revealFallbackBackend();
       $('loading').innerHTML =
-        '<strong>3D 모델을 불러오지 못했습니다.</strong><span>페이지를 새로고침해 주세요. 조작반은 계속 사용할 수 있습니다.</span>';
+        '<strong>3D 모델을 불러오지 못했습니다.</strong><span>페이지를 새로고침해 주세요.</span>';
     });
 } catch (error) {
   console.error(error);
-  revealFallbackBackend();
   $('loading').innerHTML =
     '<strong>3D 화면을 시작할 수 없습니다.</strong><span>브라우저의 그래픽 가속을 확인해 주세요.</span>';
 }
@@ -1295,39 +1025,81 @@ function renderAvatarGrid() {
     };
     grid.appendChild(btn);
   }
+  const label = AVATAR_PRESETS[selectedAvatarPreset]?.label || '';
   if ($('mp-selected-avatar-label')) {
-    $('mp-selected-avatar-label').textContent = AVATAR_PRESETS[selectedAvatarPreset]?.label || '';
+    $('mp-selected-avatar-label').textContent = label;
+  }
+  if ($('welcome-avatar-label')) {
+    $('welcome-avatar-label').textContent = label;
   }
 }
 
 function renderMultiplayerHUD() {
   const connected = mpClient.status === 'connected';
+  const connecting = mpClient.status === 'connecting';
   const reconnecting = mpClient.status === 'reconnecting';
   const online = connected || reconnecting;
+  const nick = mpClient.selfPlayer?.nickname || '투숙객';
+  const hasCode = Boolean(mpClient.roomCode);
 
-  if ($('mp-toggle-btn')) {
-    $('mp-toggle-btn').classList.toggle('online', online);
-    $('mp-toggle-btn').textContent = connected
-      ? `🌐 ${mpClient.players.size}/${mpClient.maxClients}명`
-      : reconnecting
-        ? '🔄 재연결 중'
-        : '🌐 멀티세션';
+  const toggleBtn = $('mp-toggle-btn');
+  if (toggleBtn) {
+    toggleBtn.classList.toggle('online', connected);
+    toggleBtn.classList.toggle('connecting', connecting || reconnecting);
+    toggleBtn.classList.toggle('fallback', !online && !connecting && mpFallbackMode);
+    toggleBtn.textContent = connected
+      ? `🟢 ${mpClient.players.size}/${mpClient.maxClients}명`
+      : connecting
+        ? '🔄 접속 중...'
+        : reconnecting
+          ? '🔄 재연결 중'
+          : mpFallbackMode
+            ? '⚪ 단독 체험'
+            : '🌐 멀티세션';
+  }
+
+  for (const id of ['welcome-join-code-btn', 'welcome-create-room-btn', 'welcome-quick-join-btn']) {
+    if ($(id)) $(id).disabled = connecting;
+  }
+
+  const welcomeStatus = $('welcome-mp-status');
+  if (welcomeStatus) {
+    welcomeStatus.classList.toggle('online', connected);
+    welcomeStatus.classList.toggle('connecting', connecting || reconnecting);
+    welcomeStatus.classList.toggle('fallback', !online && !connecting && (mpFallbackMode || Boolean(mpLastError)));
+    if (connected) {
+      welcomeStatus.textContent = `🟢 연결 완료 · ${nick} (${mpClient.players.size}/${mpClient.maxClients}명)`;
+    } else if (connecting) {
+      welcomeStatus.textContent = mpConnectingText || '🔄 멀티세션에 연결하는 중...';
+    } else if (reconnecting) {
+      welcomeStatus.textContent = '🔄 멀티세션 재연결 중...';
+    } else if (mpLastError) {
+      welcomeStatus.textContent = `⚠️ ${mpLastError}`;
+    } else if (mpFallbackMode) {
+      welcomeStatus.textContent = '⚠️ 멀티세션 접속에 문제가 있어 단독 체험으로 진행할 수 있습니다.';
+    } else {
+      welcomeStatus.textContent = '세션 코드를 입력하거나 새 세션을 만들어 시작하세요.';
+    }
+  }
+  if ($('welcome-solo-btn')) {
+    $('welcome-solo-btn').hidden = online || connecting || (!mpFallbackMode && !mpLastError);
   }
 
   const pill = $('mp-status-pill');
   if (pill) {
     pill.hidden = !online;
     if (online) {
-      const nick = mpClient.selfPlayer?.nickname || '투숙객';
       if ($('mp-status-text')) {
         $('mp-status-text').textContent = reconnecting
           ? `🔄 재연결 중 · ${nick}`
           : `🟢 ${mpClient.players.size}/${mpClient.maxClients} · ${nick}`;
       }
       if ($('mp-code-chip')) {
-        const hasCode = Boolean(mpClient.isPrivate && mpClient.roomCode);
         $('mp-code-chip').hidden = !hasCode;
         if (hasCode) $('mp-code-chip').textContent = `🔑 ${mpClient.roomCode}`;
+      }
+      if ($('mp-share-link-btn')) {
+        $('mp-share-link-btn').hidden = !hasCode;
       }
     }
   }
@@ -1335,8 +1107,9 @@ function renderMultiplayerHUD() {
   if ($('mp-join-panel')) $('mp-join-panel').hidden = online;
   if ($('mp-active-panel')) $('mp-active-panel').hidden = !online;
   if (online && $('mp-active-summary')) {
-    const modeLabel = mpClient.isPrivate && mpClient.roomCode ? `비공개 방 (${mpClient.roomCode})` : '공개 세션';
-    $('mp-active-summary').textContent = `${modeLabel} · ${mpClient.players.size}/${mpClient.maxClients}명 접속 중`;
+    const modeLabel = mpClient.isPrivate ? '비공개 세션' : '공개 세션';
+    const codePart = hasCode ? ` (${mpClient.roomCode})` : '';
+    $('mp-active-summary').textContent = `${modeLabel}${codePart} · ${mpClient.players.size}/${mpClient.maxClients}명 접속 중`;
   }
   if (online && $('mp-player-list')) {
     renderPlayerList();
@@ -1345,7 +1118,10 @@ function renderMultiplayerHUD() {
     $('mp-comm-drawer').hidden = true;
   }
   if ($('mp-copy-code-btn')) {
-    $('mp-copy-code-btn').hidden = !(online && mpClient.isPrivate && mpClient.roomCode);
+    $('mp-copy-code-btn').hidden = !(online && hasCode);
+  }
+  if ($('mp-copy-link-btn')) {
+    $('mp-copy-link-btn').hidden = !(online && hasCode);
   }
 }
 
@@ -1591,6 +1367,122 @@ function syncOnlineControls(online) {
   }
 }
 
+let mpAutoAttempted = false;
+let mpFallbackMode = false;
+let mpWasConnected = false;
+let mpUserInitiatedLeave = false;
+let mpLastError = '';
+let mpConnectingText = '';
+let mpCreatedSession = false;
+let mpJoinedByShareLink = false;
+let selectedStartWing = 'hotel';
+
+function cleanSessionCode(raw) {
+  const cleaned = String(raw ?? '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+  return cleaned.length === 6 ? cleaned : '';
+}
+
+function setStartWing(wing) {
+  selectedStartWing = wing === 'mall' ? 'mall' : 'hotel';
+  const isMall = selectedStartWing === 'mall';
+  $('welcome-wing-hotel')?.classList.toggle('active', !isMall);
+  $('welcome-wing-hotel')?.setAttribute('aria-pressed', String(!isMall));
+  $('welcome-wing-mall')?.classList.toggle('active', isMall);
+  $('welcome-wing-mall')?.setAttribute('aria-pressed', String(isMall));
+  if ($('welcome-solo-btn')) {
+    $('welcome-solo-btn').textContent = isMall
+      ? '🛍️ 단독 체험으로 시작하기 (몰)'
+      : '🏨 단독 체험으로 시작하기 (호텔)';
+  }
+}
+
+function enterSoloExperience() {
+  game?.dismissWelcome?.();
+  if (selectedStartWing === 'mall') {
+    game?.startMallExperience?.('mall-atrium');
+  } else if (view?.ready && !game?.active) {
+    game?.enter?.();
+  }
+}
+
+function getShareUrl(code = mpClient.roomCode) {
+  if (!code || typeof window === 'undefined' || !window.location) return '';
+  const url = new URL(window.location.href);
+  url.searchParams.set('room', code);
+  url.searchParams.delete('code');
+  return url.toString();
+}
+
+function syncRoomUrl(code) {
+  try {
+    if (typeof window === 'undefined' || !window.location || !window.history?.replaceState) return;
+    const url = new URL(window.location.href);
+    if (code) {
+      url.searchParams.set('room', code);
+      url.searchParams.delete('code');
+    } else {
+      url.searchParams.delete('room');
+      url.searchParams.delete('code');
+    }
+    window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+  } catch {}
+}
+
+async function runMultiplayerJoin(mode, { code = '', fromShareLink = false } = {}) {
+  if (mpClient.status === 'connecting') return false;
+  mpFallbackMode = false;
+  mpLastError = '';
+  mpCreatedSession = mode === 'create';
+  mpJoinedByShareLink = Boolean(fromShareLink);
+  mpConnectingText =
+    mode === 'create'
+      ? '🔄 새 세션을 생성하는 중...'
+      : mode === 'code'
+        ? fromShareLink
+          ? `🔗 공유 링크 세션 (${cleanSessionCode(code)})에 입장하는 중...`
+          : `🔑 세션 코드 (${cleanSessionCode(code) || '...'}) 확인 중...`
+        : '⚡ 공개 세션에 연결하는 중...';
+  renderMultiplayerHUD();
+
+  const JOIN_TIMEOUT_MS = 5000;
+  let timer = null;
+  try {
+    const joinPromise =
+      mode === 'create'
+        ? mpClient.createPrivateRoom(selectedAvatarPreset, profileStore.getGuestToken())
+        : mode === 'code'
+          ? mpClient.joinByCode(code, selectedAvatarPreset, profileStore.getGuestToken())
+          : mpClient.quickJoin(selectedAvatarPreset, profileStore.getGuestToken());
+
+    await Promise.race([
+      joinPromise,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('서버 응답 시간이 초과되었습니다.')), JOIN_TIMEOUT_MS);
+      }),
+    ]);
+    if (timer) clearTimeout(timer);
+    return true;
+  } catch (err) {
+    if (timer) clearTimeout(timer);
+    if (mpClient.status === 'connected') return true;
+    mpClient._reconnectStop = true;
+    await mpClient.leave({ silent: true }).catch(() => {});
+    mpFallbackMode = true;
+    const rawMsg = err?.message || '';
+    mpLastError =
+      rawMsg && !/fetch|network|websocket|timeout/i.test(rawMsg)
+        ? rawMsg
+        : '멀티세션 접속에 문제가 있어 단독 체험으로 전환할 수 있습니다.';
+    mpConnectingText = '';
+    mpClient.setStatus('offline');
+    setMpDialogStatus(mpLastError, true);
+    return false;
+  }
+}
+
 const mpClient = new MultiplayerClient({
   onWorldSnapshot(world, meta = {}) {
     if (meta?.isInitial) {
@@ -1685,6 +1577,11 @@ const mpClient = new MultiplayerClient({
   },
   onStateChange(status, detail) {
     if (status === 'connected') {
+      mpFallbackMode = false;
+      mpLastError = '';
+      mpConnectingText = '';
+      mpWasConnected = true;
+      mpUserInitiatedLeave = false;
       commands = new NetCommands(sim, mpClient.room);
       game?.setCommands?.(commands);
       game?.setPlayerId?.(mpClient.sessionId);
@@ -1692,21 +1589,42 @@ const mpClient = new MultiplayerClient({
       setMpDialogStatus('');
       $('mp-dialog')?.close?.();
       game?.dismissWelcome?.();
-      if (view?.ready && !game?.active) {
+      if (selectedStartWing === 'mall') {
+        game?.startMallExperience?.('mall-atrium');
+      } else if (view?.ready && !game?.active) {
         game?.enter?.();
+      }
+      if (mpClient.roomCode) {
+        syncRoomUrl(mpClient.roomCode);
       }
       if (game?.player) {
         mpClient.sendPose(game.player, controller, mallController, mallControllerB, false, true);
       }
       const nick = detail?.player?.nickname || mpClient.selfPlayer?.nickname || '투숙객';
-      const codeNote = detail?.isPrivate && detail?.roomCode ? ` · 초대 코드: ${detail.roomCode}` : '';
-      const msg = `🌐 멀티세션에 입장했습니다! 닉네임: [${nick}]${codeNote}`;
+      const codeNote = mpClient.roomCode ? ` · 코드: ${mpClient.roomCode}` : '';
+      const extraHint = mpCreatedSession
+        ? ' (좌측 상단 🔗 링크로 친구를 초대하세요)'
+        : mpJoinedByShareLink
+          ? ' (공유 링크로 입장 완료)'
+          : '';
+      mpCreatedSession = false;
+      mpJoinedByShareLink = false;
+      const msg = `🌐 멀티세션 입장 [${nick}]${codeNote}${extraHint}`;
       say(msg);
       if (game?.active) {
         game.message(msg);
-        game.messageUntil = performance.now() + 5500;
+        game.messageUntil = performance.now() + 6000;
       }
     } else if (status === 'offline') {
+      const droppedUnexpectedly = mpWasConnected && !mpUserInitiatedLeave;
+      mpWasConnected = false;
+      mpUserInitiatedLeave = false;
+      mpConnectingText = '';
+      if (droppedUnexpectedly) {
+        mpFallbackMode = true;
+        mpLastError = '멀티세션 연결이 끊겨 단독 체험 모드로 전환했습니다.';
+        syncRoomUrl(null);
+      }
       pendingWorldSnapshot = null;
       commands = new LocalCommands(sim);
       game?.setCommands?.(commands);
@@ -1714,6 +1632,10 @@ const mpClient = new MultiplayerClient({
       game?.setRemotePlayers?.(new Map());
       view?.setRemotePlayers?.(new Map());
       syncOnlineControls(false);
+      if (droppedUnexpectedly && game?.active) {
+        game.message('⚠️ 멀티세션 연결이 끊겨 단독 체험 모드로 전환했습니다.');
+        game.messageUntil = performance.now() + 5000;
+      }
     } else if (status === 'reconnecting') {
       setMpDialogStatus(typeof detail === 'string' ? detail : '재연결 중...');
     } else if (status === 'connecting') {
@@ -1744,13 +1666,26 @@ function closeMpLobby() {
 function copyRoomCode() {
   if (!mpClient.roomCode) return;
   navigator.clipboard?.writeText?.(mpClient.roomCode).catch(() => {});
-  const msg = `📋 비공개 방 초대 코드 [${mpClient.roomCode}]를 복사했습니다.`;
+  const msg = `📋 세션 코드 [${mpClient.roomCode}]를 복사했습니다.`;
   say(msg);
   if (game?.active) {
     game.message(msg);
     game.messageUntil = performance.now() + 4000;
   }
   setMpDialogStatus(msg);
+}
+
+function copyShareLink() {
+  const url = getShareUrl(mpClient.roomCode);
+  if (!url) return;
+  navigator.clipboard?.writeText?.(url).catch(() => {});
+  const msg = `🔗 공유 링크를 복사했습니다! (${mpClient.roomCode})`;
+  say(msg);
+  if (game?.active) {
+    game.message(msg);
+    game.messageUntil = performance.now() + 4500;
+  }
+  setMpDialogStatus(`🔗 공유 링크를 복사했습니다: ${url}`);
 }
 
 renderAvatarGrid();
@@ -1760,6 +1695,34 @@ renderCommFeed([]);
 
 if ($('mp-toggle-btn')) $('mp-toggle-btn').onclick = openMpLobby;
 if ($('welcome-mp-btn')) $('welcome-mp-btn').onclick = openMpLobby;
+if ($('welcome-wing-hotel')) $('welcome-wing-hotel').onclick = () => setStartWing('hotel');
+if ($('welcome-wing-mall')) $('welcome-wing-mall').onclick = () => setStartWing('mall');
+if ($('welcome-code-input')) {
+  $('welcome-code-input').addEventListener('input', (e) => {
+    e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  });
+  $('welcome-code-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      $('welcome-join-code-btn')?.click();
+    }
+  });
+}
+if ($('welcome-join-code-btn')) {
+  $('welcome-join-code-btn').onclick = () => {
+    const code = $('welcome-code-input')?.value ?? '';
+    runMultiplayerJoin('code', { code });
+  };
+}
+if ($('welcome-create-room-btn')) {
+  $('welcome-create-room-btn').onclick = () => runMultiplayerJoin('create');
+}
+if ($('welcome-quick-join-btn')) {
+  $('welcome-quick-join-btn').onclick = () => runMultiplayerJoin('quick');
+}
+if ($('welcome-solo-btn')) {
+  $('welcome-solo-btn').onclick = enterSoloExperience;
+}
 if ($('mp-avatar-open-btn')) $('mp-avatar-open-btn').onclick = openMpLobby;
 if ($('mp-comm-toggle-btn')) $('mp-comm-toggle-btn').onclick = () => toggleCommDrawer();
 if ($('mp-comm-close')) $('mp-comm-close').onclick = () => toggleCommDrawer(false);
@@ -1779,6 +1742,8 @@ if ($('mp-rally-close-btn')) {
 if ($('mp-dialog-close')) $('mp-dialog-close').onclick = closeMpLobby;
 if ($('mp-code-chip')) $('mp-code-chip').onclick = copyRoomCode;
 if ($('mp-copy-code-btn')) $('mp-copy-code-btn').onclick = copyRoomCode;
+if ($('mp-share-link-btn')) $('mp-share-link-btn').onclick = copyShareLink;
+if ($('mp-copy-link-btn')) $('mp-copy-link-btn').onclick = copyShareLink;
 
 window.addEventListener('keydown', (e) => {
   if (e.code !== 'KeyT' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1791,43 +1756,24 @@ window.addEventListener('keydown', (e) => {
 });
 
 if ($('mp-quick-join-btn')) {
-  $('mp-quick-join-btn').onclick = async () => {
-    try {
-      setMpDialogStatus('공개 세션에 연결하는 중...');
-      await mpClient.quickJoin(selectedAvatarPreset, profileStore.getGuestToken());
-    } catch (err) {
-      mpClient.setStatus('offline');
-      setMpDialogStatus(err?.message || '멀티세션 서버에 연결할 수 없습니다. (오프라인 모드 유지)', true);
-    }
-  };
+  $('mp-quick-join-btn').onclick = () => runMultiplayerJoin('quick');
 }
 
 if ($('mp-create-private-btn')) {
-  $('mp-create-private-btn').onclick = async () => {
-    try {
-      setMpDialogStatus('비공개 방을 생성하는 중...');
-      await mpClient.createPrivateRoom(selectedAvatarPreset, profileStore.getGuestToken());
-    } catch (err) {
-      mpClient.setStatus('offline');
-      setMpDialogStatus(err?.message || '비공개 방을 생성할 수 없습니다.', true);
-    }
-  };
+  $('mp-create-private-btn').onclick = () => runMultiplayerJoin('create');
 }
 
 if ($('mp-join-code-btn')) {
-  $('mp-join-code-btn').onclick = async () => {
-    try {
-      const code = $('mp-code-input')?.value ?? '';
-      setMpDialogStatus('초대 코드를 확인하는 중...');
-      await mpClient.joinByCode(code, selectedAvatarPreset, profileStore.getGuestToken());
-    } catch (err) {
-      mpClient.setStatus('offline');
-      setMpDialogStatus(err?.message || '코드로 입장할 수 없습니다.', true);
-    }
+  $('mp-join-code-btn').onclick = () => {
+    const code = $('mp-code-input')?.value ?? '';
+    runMultiplayerJoin('code', { code });
   };
 }
 
 const handleLeaveSession = async () => {
+  mpUserInitiatedLeave = true;
+  mpFallbackMode = false;
+  mpLastError = '';
   if (game && mpClient.guestToken) {
     profileStore.save(game.stay, game.room);
     await mpClient.flushProfileHttp({
@@ -1838,7 +1784,12 @@ const handleLeaveSession = async () => {
     });
   }
   await mpClient.leave();
-  say('멀티세션에서 나와 오프라인 체험으로 전환했습니다.');
+  syncRoomUrl(null);
+  say('멀티세션에서 나와 단독 체험 모드로 전환했습니다.');
+  if (game?.active) {
+    game.message('⚪ 멀티세션에서 나와 단독 체험 모드로 전환했습니다.');
+    game.messageUntil = performance.now() + 4000;
+  }
 };
 if ($('mp-leave-btn')) $('mp-leave-btn').onclick = handleLeaveSession;
 if ($('mp-modal-leave-btn')) $('mp-modal-leave-btn').onclick = handleLeaveSession;
@@ -1883,20 +1834,7 @@ window.liftStudio = {
     syncQualityButton(preset);
     return preset.id;
   },
-  setSimulatorBackendVisible(visible) {
-    const show = Boolean(visible);
-    document.body.classList.toggle('show-simulator-backend', show);
-    for (const el of document.querySelectorAll('.simulator-backend')) {
-      el.hidden = !show;
-    }
-    if ($('toggle-backend')) {
-      $('toggle-backend').setAttribute('aria-pressed', String(show));
-      $('toggle-backend').classList.toggle('active', show);
-    }
-    view?.resize?.();
-    return show;
-  },
-  version: '2.1.0',
+  version: '2.4.0',
 };
 
 let last = performance.now();

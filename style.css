@@ -3850,6 +3850,41 @@ body:not(.show-simulator-backend) .simulator-backend {
   gap: 8px;
 }
 
+.welcome-hero-cta {
+  width: 100%;
+  padding: 13px 16px;
+  font-size: 15px;
+  font-weight: 700;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(118, 207, 191, 0.25);
+}
+
+.welcome-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0 2px;
+  font-size: 11px;
+  color: #7e97a3;
+}
+
+.welcome-divider::before,
+.welcome-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.welcome-code-row .welcome-secondary-btn {
+  padding: 10px 14px;
+  white-space: nowrap;
+}
+
+.welcome-full-btn {
+  width: 100%;
+}
+
 .welcome-secondary-btn {
   padding: 10px 12px;
   border-radius: 9px;

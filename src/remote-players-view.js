@@ -1,7 +1,13 @@
 import * as THREE from 'three';
 import { buildStylizedHuman } from './character-builder.js';
 import { PITCH } from './controller.js';
-import { getAvatarPreset, normalizeAvatarPreset } from './shared/avatar-presets.js';
+import {
+  avatarConfigFromPreset,
+  avatarConfigToBuildOptions,
+  normalizeAvatarConfig,
+  serializeAvatarConfigKey,
+} from './shared/avatar-config.js';
+import { normalizeAvatarPreset } from './shared/avatar-presets.js';
 import { getEmote } from './shared/phrases.js';
 
 export function wrapAngle(a) {
@@ -238,10 +244,14 @@ export class RemotePlayersView {
 
     for (const [id, data] of incoming) {
       const presetIdx = normalizeAvatarPreset(data.avatarPreset);
+      const avatarConfig = data.avatarConfig
+        ? normalizeAvatarConfig(data.avatarConfig, presetIdx)
+        : avatarConfigFromPreset(presetIdx);
+      const configKey = serializeAvatarConfigKey(avatarConfig, presetIdx);
       const existing = this.entries.get(id);
-      if (!existing || existing.avatarPreset !== presetIdx) {
+      if (!existing || existing.avatarConfigKey !== configKey) {
         if (existing) this.disposeEntry(existing);
-        const created = this.buildEntry(id, data, presetIdx);
+        const created = this.buildEntry(id, data, presetIdx, avatarConfig, configKey);
         this.entries.set(id, created);
       } else {
         if (existing.nickname !== data.nickname || existing.connected !== Boolean(data.connected)) {
@@ -254,24 +264,16 @@ export class RemotePlayersView {
           existing.nameplate = createNameplateSprite(existing.nickname, existing.connected);
           existing.rig.root.add(existing.nameplate);
         }
-        existing.target = { ...data, avatarPreset: presetIdx };
+        existing.target = { ...data, avatarPreset: presetIdx, avatarConfig };
       }
     }
   }
 
-  buildEntry(id, data, presetIdx) {
-    const preset = getAvatarPreset(presetIdx);
+  buildEntry(id, data, presetIdx, avatarConfig = null, configKey = '') {
+    const resolvedConfig = avatarConfig || avatarConfigFromPreset(presetIdx);
     const rig = buildStylizedHuman({
       name: `RemotePlayer_${id}`,
-      coatColor: preset.coatColor,
-      trouserColor: preset.trouserColor,
-      skinColor: preset.skinColor,
-      hairColor: preset.hairColor,
-      accentColor: preset.accentColor,
-      longHair: preset.longHair,
-      hat: preset.hat,
-      prop: preset.prop,
-      bagColor: preset.bagColor ?? null,
+      ...avatarConfigToBuildOptions(resolvedConfig, presetIdx),
       facingDir: -1,
     });
 
@@ -284,6 +286,8 @@ export class RemotePlayersView {
     return {
       sessionId: id,
       avatarPreset: presetIdx,
+      avatarConfig: resolvedConfig,
+      avatarConfigKey: configKey || serializeAvatarConfigKey(resolvedConfig, presetIdx),
       nickname: data.nickname || '투숙객',
       connected: data.connected !== false,
       rig,
@@ -298,7 +302,7 @@ export class RemotePlayersView {
       bubbleSprite: null,
       bubbleUntil: 0,
       emote: null,
-      target: { ...data, avatarPreset: presetIdx },
+      target: { ...data, avatarPreset: presetIdx, avatarConfig: resolvedConfig },
     };
   }
 

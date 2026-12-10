@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildStylizedHuman } from './character-builder.js';
+import { buildStylizedHuman, ROBLOX_HEAD_GEO } from './character-builder.js';
 import { hotelSignTexture } from './hotel-sign.js';
 import { POOL_FLOOR } from './rooftop-pool.js';
 
@@ -544,26 +544,25 @@ export class RooftopPoolView {
       jihoBody.add(stripe);
     }
 
-    // Head with swim cap and goggles
+    // Head with Roblox swim cap and goggles
     const jihoHeadGroup = new THREE.Group();
     jihoHeadGroup.position.set(0, 0.03, 0.35);
     jihoHeadGroup.userData.dynamic = true;
     jihoBody.add(jihoHeadGroup);
 
     const jihoHead = makeSwimmerPickable(
-      new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 10), m.skinTan),
+      new THREE.Mesh(ROBLOX_HEAD_GEO, m.skinTan),
       jihoData
     );
     jihoHeadGroup.add(jihoHead);
 
-    const jihoCap = new THREE.Mesh(new THREE.SphereGeometry(0.124, 14, 10), m.hairDark);
-    jihoCap.scale.set(1, 0.88, 1.05);
-    jihoCap.position.set(0, 0.03, -0.01);
+    const jihoCap = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.28), m.hairDark);
+    jihoCap.position.set(0, 0.1, -0.01);
     jihoCap.userData.dynamic = true;
     jihoHeadGroup.add(jihoCap);
 
     const jihoGoggleStrap = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.126, 0.126, 0.02, 14),
+      new THREE.CylinderGeometry(0.134, 0.134, 0.022, 16),
       m.sunglasses
     );
     jihoGoggleStrap.rotation.x = Math.PI / 2;
@@ -571,62 +570,57 @@ export class RooftopPoolView {
     jihoGoggleStrap.userData.dynamic = true;
     jihoHeadGroup.add(jihoGoggleStrap);
 
-    for (const gx of [-0.042, 0.042]) {
-      const lens = new THREE.Mesh(new THREE.SphereGeometry(0.028, 10, 8), m.gogglesLens);
-      lens.scale.set(1.2, 0.8, 0.5);
-      lens.position.set(gx, 0.02, 0.12);
+    for (const gx of [-0.044, 0.044]) {
+      const lens = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.034, 0.016), m.gogglesLens);
+      lens.position.set(gx, 0.02, 0.132);
       lens.userData.dynamic = true;
       jihoHeadGroup.add(lens);
     }
 
-    // Arms for freestyle crawl stroke
+    // Blocky arms for freestyle crawl stroke
     const jihoLeftArm = new THREE.Group();
-    jihoLeftArm.position.set(-0.24, 0.02, 0.16);
+    jihoLeftArm.position.set(-0.25, 0.02, 0.16);
     jihoLeftArm.userData.dynamic = true;
     jihoBody.add(jihoLeftArm);
     const jihoLeftArmMesh = makeSwimmerPickable(
-      new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.28, 4, 8), m.skinTan),
+      new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.38), m.skinTan),
       jihoData
     );
-    jihoLeftArmMesh.position.set(0, 0, 0.14);
-    jihoLeftArmMesh.rotation.x = Math.PI / 2;
+    jihoLeftArmMesh.position.set(0, 0, 0.16);
     jihoLeftArm.add(jihoLeftArmMesh);
 
     const jihoRightArm = new THREE.Group();
-    jihoRightArm.position.set(0.24, 0.02, 0.16);
+    jihoRightArm.position.set(0.25, 0.02, 0.16);
     jihoRightArm.userData.dynamic = true;
     jihoBody.add(jihoRightArm);
     const jihoRightArmMesh = makeSwimmerPickable(
-      new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.28, 4, 8), m.skinTan),
+      new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.38), m.skinTan),
       jihoData
     );
-    jihoRightArmMesh.position.set(0, 0, 0.14);
-    jihoRightArmMesh.rotation.x = Math.PI / 2;
+    jihoRightArmMesh.position.set(0, 0, 0.16);
     jihoRightArm.add(jihoRightArmMesh);
 
-    // Legs for flutter kicks
+    // Blocky legs for flutter kicks
     const jihoLeftLeg = new THREE.Group();
-    jihoLeftLeg.position.set(-0.1, 0, -0.42);
+    jihoLeftLeg.position.set(-0.095, 0, -0.42);
     jihoLeftLeg.userData.dynamic = true;
     jihoBody.add(jihoLeftLeg);
     const jihoLeftLegMesh = makeSwimmerPickable(
-      new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.42, 4, 8), m.skinTan),
+      new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.14, 0.5), m.skinTan),
       jihoData
     );
-    jihoLeftLegMesh.position.set(0, 0, -0.22);
-    jihoLeftLegMesh.rotation.x = Math.PI / 2;
+    jihoLeftLegMesh.position.set(0, 0, -0.24);
     jihoLeftLeg.add(jihoLeftLegMesh);
 
     const jihoRightLeg = new THREE.Group();
-    jihoRightLeg.position.set(0.1, 0, -0.42);
+    jihoRightLeg.position.set(0.095, 0, -0.42);
     jihoRightLeg.userData.dynamic = true;
     jihoBody.add(jihoRightLeg);
     const jihoRightLegMesh = makeSwimmerPickable(
-      new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.42, 4, 8), m.skinTan),
+      new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.14, 0.5), m.skinTan),
       jihoData
     );
-    jihoRightLegMesh.position.set(0, 0, -0.22);
-    jihoRightLegMesh.rotation.x = Math.PI / 2;
+    jihoRightLegMesh.position.set(0, 0, -0.24);
     jihoRightLeg.add(jihoRightLegMesh);
 
     // Trailing kicking wake
@@ -727,76 +721,73 @@ export class RooftopPoolView {
     sophiaBikiniBottom.position.set(0, -0.06, 0);
     sophiaRoot.add(sophiaBikiniBottom);
 
-    // Submerged legs
-    for (const sx of [-0.08, 0.08]) {
+    // Submerged blocky legs
+    for (const sx of [-0.09, 0.09]) {
       const leg = makeSwimmerPickable(
-        new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 0.42, 4, 8), m.skinFair),
+        new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.48, 0.14), m.skinFair),
         sophiaData
       );
       leg.position.set(sx, -0.32, 0.04);
       sophiaRoot.add(leg);
     }
 
-    // Head with resort bun & white sunglasses
+    // Head with blocky resort bun & white sunglasses
     const sophiaHeadGroup = new THREE.Group();
-    sophiaHeadGroup.position.set(0, 0.46, 0);
+    sophiaHeadGroup.position.set(0, 0.48, 0);
     sophiaHeadGroup.userData.dynamic = true;
     sophiaRoot.add(sophiaHeadGroup);
 
     const sophiaHead = makeSwimmerPickable(
-      new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 10), m.skinFair),
+      new THREE.Mesh(ROBLOX_HEAD_GEO, m.skinFair),
       sophiaData
     );
     sophiaHeadGroup.add(sophiaHead);
 
-    const sophiaHair = new THREE.Mesh(new THREE.SphereGeometry(0.126, 14, 10), m.hairBrown);
-    sophiaHair.scale.set(1, 0.72, 1);
-    sophiaHair.position.set(0, 0.06, -0.01);
+    const sophiaHair = new THREE.Mesh(new THREE.BoxGeometry(0.285, 0.075, 0.285), m.hairBrown);
+    sophiaHair.position.set(0, 0.115, -0.01);
     sophiaHair.userData.dynamic = true;
     sophiaHeadGroup.add(sophiaHair);
 
-    const sophiaBun = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 8), m.hairBrown);
-    sophiaBun.position.set(0, 0.15, -0.03);
+    const sophiaBun = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.1, 0.11), m.hairBrown);
+    sophiaBun.position.set(0, 0.185, -0.03);
     sophiaBun.userData.dynamic = true;
     sophiaHeadGroup.add(sophiaBun);
 
     const sophiaGlasses = new THREE.Group();
-    sophiaGlasses.position.set(0, 0.09, 0.08);
-    sophiaGlasses.rotation.x = -0.3;
+    sophiaGlasses.position.set(0, 0.085, 0.1);
+    sophiaGlasses.rotation.x = -0.25;
     sophiaGlasses.userData.dynamic = true;
     sophiaHeadGroup.add(sophiaGlasses);
-    for (const gx of [-0.045, 0.045]) {
-      const rim = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.026, 0.01), m.swimWhite);
+    for (const gx of [-0.048, 0.048]) {
+      const rim = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.032, 0.012), m.swimWhite);
       rim.position.set(gx, 0, 0);
       sophiaGlasses.add(rim);
-      const darkLens = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.02, 0.012), m.sunglasses);
+      const darkLens = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.024, 0.014), m.sunglasses);
       darkLens.position.set(gx, 0, 0.002);
       sophiaGlasses.add(darkLens);
     }
 
-    // Arms resting forward on glass weir
+    // Blocky arms resting forward on glass weir
     const sophiaLeftArm = new THREE.Group();
-    sophiaLeftArm.position.set(-0.2, 0.3, 0);
+    sophiaLeftArm.position.set(-0.22, 0.3, 0);
     sophiaLeftArm.userData.dynamic = true;
     sophiaRoot.add(sophiaLeftArm);
     const sophiaLeftForearm = makeSwimmerPickable(
-      new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.28, 4, 8), m.skinFair),
+      new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.36), m.skinFair),
       sophiaData
     );
     sophiaLeftForearm.position.set(0, -0.04, 0.16);
-    sophiaLeftForearm.rotation.x = Math.PI / 2.2;
     sophiaLeftArm.add(sophiaLeftForearm);
 
     const sophiaRightArm = new THREE.Group();
-    sophiaRightArm.position.set(0.2, 0.3, 0);
+    sophiaRightArm.position.set(0.22, 0.3, 0);
     sophiaRightArm.userData.dynamic = true;
     sophiaRoot.add(sophiaRightArm);
     const sophiaRightForearm = makeSwimmerPickable(
-      new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.28, 4, 8), m.skinFair),
+      new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.36), m.skinFair),
       sophiaData
     );
     sophiaRightForearm.position.set(0, -0.04, 0.16);
-    sophiaRightForearm.rotation.x = Math.PI / 2.2;
     sophiaRightArm.add(sophiaRightForearm);
 
     const sophia = {
@@ -889,7 +880,7 @@ export class RooftopPoolView {
     minwooLeftLeg.userData.dynamic = true;
     minwooChar.add(minwooLeftLeg);
     const minwooLeftLegMesh = makeSwimmerPickable(
-      new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.38, 4, 8), m.skinWarm),
+      new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.44, 0.145), m.skinWarm),
       minwooData
     );
     minwooLeftLegMesh.position.set(0, -0.16, 0);
@@ -900,60 +891,59 @@ export class RooftopPoolView {
     minwooRightLeg.userData.dynamic = true;
     minwooChar.add(minwooRightLeg);
     const minwooRightLegMesh = makeSwimmerPickable(
-      new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.38, 4, 8), m.skinWarm),
+      new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.44, 0.145), m.skinWarm),
       minwooData
     );
     minwooRightLegMesh.position.set(0, -0.16, 0);
     minwooRightLeg.add(minwooRightLegMesh);
 
     const minwooHeadGroup = new THREE.Group();
-    minwooHeadGroup.position.set(0, 0.44, -0.12);
+    minwooHeadGroup.position.set(0, 0.46, -0.12);
     minwooHeadGroup.userData.dynamic = true;
     minwooChar.add(minwooHeadGroup);
 
     const minwooHead = makeSwimmerPickable(
-      new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 10), m.skinWarm),
+      new THREE.Mesh(ROBLOX_HEAD_GEO, m.skinWarm),
       minwooData
     );
     minwooHeadGroup.add(minwooHead);
 
-    const minwooHair = new THREE.Mesh(new THREE.SphereGeometry(0.125, 14, 10), m.hairDark);
-    minwooHair.scale.set(1, 0.65, 1);
-    minwooHair.position.set(0, 0.06, -0.01);
+    const minwooHair = new THREE.Mesh(new THREE.BoxGeometry(0.285, 0.075, 0.285), m.hairDark);
+    minwooHair.position.set(0, 0.115, -0.01);
     minwooHair.userData.dynamic = true;
     minwooHeadGroup.add(minwooHair);
 
     const minwooGlasses = new THREE.Group();
-    minwooGlasses.position.set(0, 0.02, 0.115);
+    minwooGlasses.position.set(0, 0.02, 0.132);
     minwooGlasses.userData.dynamic = true;
     minwooHeadGroup.add(minwooGlasses);
-    for (const gx of [-0.042, 0.042]) {
-      const lens = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.024, 0.012), m.sunglasses);
+    for (const gx of [-0.046, 0.046]) {
+      const lens = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.032, 0.014), m.sunglasses);
       lens.position.set(gx, 0, 0);
       minwooGlasses.add(lens);
     }
 
     const minwooLeftArm = new THREE.Group();
-    minwooLeftArm.position.set(-0.2, 0.26, -0.04);
+    minwooLeftArm.position.set(-0.22, 0.26, -0.04);
     minwooLeftArm.userData.dynamic = true;
     minwooChar.add(minwooLeftArm);
     const minwooLeftArmMesh = makeSwimmerPickable(
-      new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.32, 4, 8), m.skinWarm),
+      new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.36, 0.12), m.skinWarm),
       minwooData
     );
-    minwooLeftArmMesh.position.set(-0.16, -0.06, 0.08);
+    minwooLeftArmMesh.position.set(-0.14, -0.06, 0.08);
     minwooLeftArmMesh.rotation.z = Math.PI / 3;
     minwooLeftArm.add(minwooLeftArmMesh);
 
     const minwooRightArm = new THREE.Group();
-    minwooRightArm.position.set(0.2, 0.26, -0.04);
+    minwooRightArm.position.set(0.22, 0.26, -0.04);
     minwooRightArm.userData.dynamic = true;
     minwooChar.add(minwooRightArm);
     const minwooRightArmMesh = makeSwimmerPickable(
-      new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.32, 4, 8), m.skinWarm),
+      new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.36, 0.12), m.skinWarm),
       minwooData
     );
-    minwooRightArmMesh.position.set(0.16, -0.06, 0.08);
+    minwooRightArmMesh.position.set(0.14, -0.06, 0.08);
     minwooRightArmMesh.rotation.z = -Math.PI / 3;
     minwooRightArm.add(minwooRightArmMesh);
 
@@ -1029,28 +1019,27 @@ export class RooftopPoolView {
     hyerinRoot.add(hyerinSwimsuit);
 
     const hyerinHeadGroup = new THREE.Group();
-    hyerinHeadGroup.position.set(0, 0.44, 0);
+    hyerinHeadGroup.position.set(0, 0.46, 0);
     hyerinHeadGroup.userData.dynamic = true;
     hyerinRoot.add(hyerinHeadGroup);
 
     const hyerinHead = makeSwimmerPickable(
-      new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 10), m.skinFair),
+      new THREE.Mesh(ROBLOX_HEAD_GEO, m.skinFair),
       hyerinData
     );
     hyerinHeadGroup.add(hyerinHead);
 
-    const hyerinTurban = new THREE.Mesh(new THREE.SphereGeometry(0.138, 14, 10), m.linen);
-    hyerinTurban.scale.set(1.05, 1.25, 1.15);
-    hyerinTurban.position.set(0, 0.08, -0.02);
+    const hyerinTurban = new THREE.Mesh(new THREE.BoxGeometry(0.295, 0.14, 0.295), m.linen);
+    hyerinTurban.position.set(0, 0.125, -0.01);
     hyerinTurban.userData.dynamic = true;
     hyerinHeadGroup.add(hyerinTurban);
 
     const hyerinLeftArm = new THREE.Group();
-    hyerinLeftArm.position.set(-0.2, 0.26, 0);
+    hyerinLeftArm.position.set(-0.22, 0.26, 0);
     hyerinLeftArm.userData.dynamic = true;
     hyerinRoot.add(hyerinLeftArm);
     const hyerinLeftForearm = makeSwimmerPickable(
-      new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.28, 4, 8), m.skinFair),
+      new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.34, 0.11), m.skinFair),
       hyerinData
     );
     hyerinLeftForearm.position.set(-0.1, -0.02, 0.18);
@@ -1059,11 +1048,11 @@ export class RooftopPoolView {
     hyerinLeftArm.add(hyerinLeftForearm);
 
     const hyerinRightArm = new THREE.Group();
-    hyerinRightArm.position.set(0.2, 0.26, 0);
+    hyerinRightArm.position.set(0.22, 0.26, 0);
     hyerinRightArm.userData.dynamic = true;
     hyerinRoot.add(hyerinRightArm);
     const hyerinRightForearm = makeSwimmerPickable(
-      new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.28, 4, 8), m.skinFair),
+      new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.34, 0.11), m.skinFair),
       hyerinData
     );
     hyerinRightForearm.position.set(0.1, -0.02, 0.18);

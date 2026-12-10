@@ -1,4 +1,5 @@
 import { Client, CloseCode } from '@colyseus/sdk';
+import { normalizeAvatarConfig, serializeAvatarConfigKey } from '../shared/avatar-config.js';
 import { normalizeAvatarPreset } from '../shared/avatar-presets.js';
 import { getEmote, getPhrase, getReportReason, getTourSpot } from '../shared/phrases.js';
 
@@ -104,35 +105,39 @@ export class MultiplayerClient {
     } catch {}
   }
 
-  async quickJoin(avatarPreset = 0, guestToken = null) {
+  async quickJoin(avatarPreset = 0, guestToken = null, { avatarConfig = null, authToken = null } = {}) {
     this._reconnectStop = false;
     await this.leave({ silent: true });
     this.setStatus('connecting', '공개 세션에 입장하는 중...');
     const client = this.ensureClient();
     const room = await client.joinOrCreate('lift', {
       avatarPreset: normalizeAvatarPreset(avatarPreset),
+      avatarConfig: avatarConfig ? normalizeAvatarConfig(avatarConfig, avatarPreset) : undefined,
       guestToken: guestToken || undefined,
+      authToken: authToken || undefined,
       private: false,
     });
     this._attachRoom(room);
     return room;
   }
 
-  async createPrivateRoom(avatarPreset = 0, guestToken = null) {
+  async createPrivateRoom(avatarPreset = 0, guestToken = null, { avatarConfig = null, authToken = null } = {}) {
     this._reconnectStop = false;
     await this.leave({ silent: true });
     this.setStatus('connecting', '비공개 방을 생성하는 중...');
     const client = this.ensureClient();
     const room = await client.create('lift', {
       avatarPreset: normalizeAvatarPreset(avatarPreset),
+      avatarConfig: avatarConfig ? normalizeAvatarConfig(avatarConfig, avatarPreset) : undefined,
       guestToken: guestToken || undefined,
+      authToken: authToken || undefined,
       private: true,
     });
     this._attachRoom(room);
     return room;
   }
 
-  async joinByCode(code, avatarPreset = 0, guestToken = null) {
+  async joinByCode(code, avatarPreset = 0, guestToken = null, { avatarConfig = null, authToken = null } = {}) {
     const cleaned = String(code ?? '')
       .trim()
       .toUpperCase()
@@ -156,24 +161,37 @@ export class MultiplayerClient {
     const client = this.ensureClient();
     const room = await client.joinById(data.roomId, {
       avatarPreset: normalizeAvatarPreset(avatarPreset),
+      avatarConfig: avatarConfig ? normalizeAvatarConfig(avatarConfig, avatarPreset) : undefined,
       guestToken: guestToken || undefined,
+      authToken: authToken || undefined,
     });
     this._attachRoom(room);
     return room;
   }
 
-  setAvatar(preset) {
+  setAvatar(preset, config = null) {
     if (!this.room || this.status !== 'connected') return;
-    this.room.send('setAvatar', { preset: normalizeAvatarPreset(preset) });
+    const normalizedPreset = normalizeAvatarPreset(preset ?? config?.preset ?? 0);
+    this.room.send('setAvatar', {
+      preset: normalizedPreset,
+      config: config ? normalizeAvatarConfig(config, normalizedPreset) : undefined,
+    });
   }
 
-  saveProfile({ stay = undefined, room = undefined, avatarPreset = undefined, force = false } = {}) {
+  saveProfile({ stay = undefined, room = undefined, avatarPreset = undefined, avatarConfig = undefined, force = false } = {}) {
     if (!this.room || this.status !== 'connected') return false;
-    this.room.send('saveProfile', { stay, room, avatarPreset, force: Boolean(force) });
+    this.room.send('saveProfile', { stay, room, avatarPreset, avatarConfig, force: Boolean(force) });
     return true;
   }
 
-  async flushProfileHttp({ token = this.guestToken, stay = undefined, room = undefined, avatarPreset = undefined, keepalive = false } = {}) {
+  async flushProfileHttp({
+    token = this.guestToken,
+    stay = undefined,
+    room = undefined,
+    avatarPreset = undefined,
+    avatarConfig = undefined,
+    keepalive = false,
+  } = {}) {
     if (!token) return false;
     try {
       const base = wsToHttpBase(this.getEndpoint());
@@ -183,7 +201,7 @@ export class MultiplayerClient {
           'Content-Type': 'application/json',
           'X-Guest-Token': token,
         },
-        body: JSON.stringify({ avatarPreset, stay, room }),
+        body: JSON.stringify({ avatarPreset, avatarConfig, stay, room }),
         keepalive: Boolean(keepalive),
       });
       return resp.ok;
@@ -407,7 +425,9 @@ export class MultiplayerClient {
         prev.nickname !== p.nickname ||
         Boolean(prev.connected) !== Boolean(p.connected) ||
         Boolean(prev.isHost) !== Boolean(p.isHost) ||
-        prev.avatarPreset !== p.avatarPreset
+        prev.avatarPreset !== p.avatarPreset ||
+        serializeAvatarConfigKey(prev.avatarConfig, prev.avatarPreset) !==
+          serializeAvatarConfigKey(p.avatarConfig, p.avatarPreset)
       ) {
         return true;
       }

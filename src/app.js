@@ -1,3 +1,4 @@
+import { AvatarPreviewStage } from './avatar-preview.js';
 import { HotelAnnouncements } from './announcements.js';
 import { floorMeta, MALL_MAX_FLOOR, MALL_VALID_FLOORS, mallFloorMeta } from './building.js';
 import { computeCabinLoad, FLOORS, LiftController, PITCH } from './controller.js';
@@ -5,12 +6,54 @@ import { computeElevatorAudioGain, HotelSoundEffects } from './elevator-audio.js
 import { EmergencyAlarm } from './emergency-alarm.js';
 import { GameMode } from './game-mode.js';
 import { detectDefaultQuality } from './graphics-quality.js';
+import { mergeStayShopState } from './hotel-stay.js';
 import { MALL_LIFT_2_X } from './hotel-world.js';
+import { AuthClient } from './net/auth-client.js';
 import { MultiplayerClient } from './net/multiplayer-client.js';
 import { NetCommands } from './net/net-commands.js';
 import { ProfileStore } from './profile-store.js';
 import { LiftScene } from './scene.js';
+import {
+  ACCENT_PALETTE,
+  avatarConfigFromPreset,
+  BAG_STYLES,
+  BLUSH_STYLES,
+  BOTTOM_STYLES,
+  colorIntToHex,
+  EYE_PALETTE,
+  EYE_STYLES,
+  EYEBROW_STYLES,
+  FACE_SHAPES,
+  FACIAL_HAIR_STYLES,
+  getOptionLabel,
+  GLASSES_STYLES,
+  HAIR_PALETTE,
+  HAIR_STYLES,
+  HAT_STYLES,
+  LIP_PALETTE,
+  MOUTH_STYLES,
+  normalizeAvatarConfig,
+  OUTFIT_PALETTE,
+  PROP_STYLES,
+  randomizeAvatarConfig,
+  SHOE_PALETTE,
+  SHOE_STYLES,
+  SKIN_PALETTE,
+  TOP_STYLES,
+} from './shared/avatar-config.js';
 import { AVATAR_PRESETS, normalizeAvatarPreset } from './shared/avatar-presets.js';
+import {
+  DEFAULT_OWNED_ITEMS,
+  SHOP_CATALOG,
+  STARTING_COINS,
+  canEquipAvatarAtLocation,
+  getShopItem,
+  getUnownedItemsInConfig,
+  isItemOwned,
+  isPlayerInMall,
+  sanitizeEquippedConfig,
+  shopThemeToStudioTab,
+} from './shared/avatar-shop.js';
 import { EMOTES, PHRASES, PHRASE_CATEGORIES, REPORT_REASONS, TOUR_SPOTS } from './shared/phrases.js';
 import { LocalCommands } from './shared/world-commands.js';
 import { WorldSim } from './shared/world-sim.js';
@@ -37,8 +80,20 @@ const mallControllerB = new LiftController({
 const sim = new WorldSim({ controller, mallController, mallControllerB });
 let commands = new LocalCommands(sim);
 const profileStore = new ProfileStore();
+const authClient = new AuthClient();
 const liftId = (ctrl) => sim.liftIdOf(ctrl) ?? 'hotel';
-let selectedAvatarPreset = profileStore.getAvatarPreset();
+let selectedAvatarConfig = profileStore.getAvatarConfig();
+let selectedAvatarPreset = selectedAvatarConfig.preset;
+let currentUser = null;
+let currentAuthToken = null;
+let googleOAuthEnabled = false;
+let authDialogMode = 'login';
+let studioDraftConfig = null;
+let activeStudioTab = 'preset';
+let activeShopFilter = 'all';
+let activeShopTitle = '🛍️ 캐릭터 스타일 상점 & 옷장';
+let studioOpenedFromShop = false;
+let previewStage = null;
 let activeCommTab = 'greet';
 let commCooldownTimer = null;
 let pendingRallySpotId = null;
@@ -365,6 +420,12 @@ function act(action, floor, direction, data) {
     else sfx.playAmenity?.() ?? sfx.playButton();
     const res = game?.interactMall?.(action, data);
     if (res?.message) say(res.message);
+    if (action === 'mallShop') {
+      openAvatarStudio(shopThemeToStudioTab(data?.shopTheme), {
+        shopTitle: data?.brandKo || '그랜드 아트리움 부티크',
+        fromShop: true,
+      });
+    }
     return;
   }
   if (action === 'mallHall') {
@@ -931,7 +992,7 @@ try {
   );
   syncQualityButton(initialQuality);
   game = new GameMode(view, controller, mallController, mallControllerB, sim);
-  view.setLocalAvatarPreset?.(selectedAvatarPreset);
+  view.setLocalAvatarConfig?.(selectedAvatarConfig);
   const savedCamMode = profileStore.getCameraMode();
   game.setCameraMode(savedCamMode || 'third', { announce: false });
   game.onCameraModeChange = (mode) => profileStore.setCameraMode(mode);
@@ -950,6 +1011,7 @@ try {
           stay: game.stay.toJSON(),
           room: game.room.toJSON(),
           avatarPreset: selectedAvatarPreset,
+          avatarConfig: selectedAvatarConfig,
           keepalive: true,
         });
       }
@@ -998,34 +1060,199 @@ function setMpDialogStatus(text, isError = false) {
   el.classList.toggle('error', Boolean(isError));
 }
 
+function formatAvatarSummaryLabel(config = selectedAvatarConfig) {
+  const presetLabel = AVATAR_PRESETS[config?.preset ?? selectedAvatarPreset]?.label || '커스텀';
+  const topLabel = getOptionLabel(TOP_STYLES, config?.topStyle || 'suit');
+  const hairLabel = getOptionLabel(HAIR_STYLES, config?.hairStyle || 'short');
+  return `${presetLabel} · ${hairLabel}/${topLabel}`;
+}
+
+let guestBootstrapPromise = null;
+
+async function ensureGuestServerProfile() {
+  if (currentUser) return null;
+  if (guestBootstrapPromise) return guestBootstrapPromise;
+  guestBootstrapPromise = (async () => {
+    try {
+      const existingToken = profileStore.getGuestToken();
+      const headers = { 'Content-Type': 'application/json' };
+      if (existingToken) headers['X-Guest-Token'] = existingToken;
+      const resp = await fetch('/api/profile/guest', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          token: existingToken || undefined,
+          avatarPreset: selectedAvatarPreset,
+          avatarConfig: selectedAvatarConfig,
+        }),
+      });
+      if (!resp.ok) return existingToken;
+      const data = await resp.json().catch(() => null);
+      const profile = data?.profile;
+      if (!profile?.token) return existingToken;
+
+      profileStore.setGuestToken(profile.token);
+      if (mpClient) mpClient.guestToken = profile.token;
+
+      if (game?.stay) {
+        const localJson = game.stay.toJSON();
+        const hasLocalData =
+          localJson.points > 0 ||
+          Boolean(localJson.keycard) ||
+          (localJson.purchaseHistory?.length || 0) > 0 ||
+          (localJson.ownedAvatarItems?.length || 0) > DEFAULT_OWNED_ITEMS.length;
+
+        if (profile.stay) {
+          const merged = mergeStayShopState(profile.stay, localJson);
+          if (merged) {
+            game.stay.loadJSON(merged);
+            if (profile.room && game.room) {
+              game.room.loadJSON(profile.room);
+            }
+            game.lastKnownVipTierId = game.stay?.vipTier?.id || 'classic';
+            game.updateKeycardUI?.();
+            profileStore.save(game.stay, game.room);
+            if ((merged.purchaseHistory?.length || 0) > (profile.stay.purchaseHistory?.length || 0)) {
+              await mpClient.flushProfileHttp({
+                token: profile.token,
+                stay: merged,
+                room: game.room?.toJSON?.(),
+                avatarPreset: selectedAvatarPreset,
+                avatarConfig: selectedAvatarConfig,
+              });
+            }
+          }
+        } else if (hasLocalData) {
+          await mpClient.flushProfileHttp({
+            token: profile.token,
+            stay: localJson,
+            room: game.room?.toJSON?.(),
+            avatarPreset: selectedAvatarPreset,
+            avatarConfig: selectedAvatarConfig,
+          });
+        }
+      }
+
+      if (!profile.isNew && profile.avatarConfig) {
+        const nextCfg = normalizeAvatarConfig(profile.avatarConfig, profile.avatarPreset);
+        applyLocalAvatarConfig(nextCfg, { syncNetwork: false });
+      }
+      if ($('avatar-studio-dialog')?.open) {
+        renderStudioControls();
+      }
+      return profile.token;
+    } catch {
+      return profileStore.getGuestToken();
+    } finally {
+      guestBootstrapPromise = null;
+    }
+  })();
+  return guestBootstrapPromise;
+}
+
+async function persistStayAndAvatar() {
+  if (game) {
+    profileStore.save(game.stay, game.room);
+    game.updateKeycardUI?.();
+    if (mpClient.status === 'connected') {
+      mpClient.saveProfile({
+        stay: game.stay.toJSON(),
+        room: game.room?.toJSON?.(),
+        avatarPreset: selectedAvatarPreset,
+        avatarConfig: selectedAvatarConfig,
+        force: true,
+      });
+    } else if (currentUser) {
+      authClient
+        .updateProfile({
+          stay: game.stay.toJSON(),
+          room: game.room?.toJSON?.(),
+          avatarPreset: selectedAvatarPreset,
+          avatarConfig: selectedAvatarConfig,
+        })
+        .then((res) => {
+          if (res?.user) currentUser = res.user;
+        })
+        .catch(() => {});
+    } else {
+      const token = profileStore.getGuestToken() || (await ensureGuestServerProfile());
+      if (token) {
+        await mpClient.flushProfileHttp({
+          token,
+          stay: game.stay.toJSON(),
+          room: game.room?.toJSON?.(),
+          avatarPreset: selectedAvatarPreset,
+          avatarConfig: selectedAvatarConfig,
+        });
+      }
+    }
+  }
+}
+
+function applyLocalAvatarConfig(nextConfig, { syncNetwork = false } = {}) {
+  selectedAvatarConfig = normalizeAvatarConfig(nextConfig, selectedAvatarPreset);
+  selectedAvatarPreset = selectedAvatarConfig.preset;
+  profileStore.setAvatarConfig(selectedAvatarConfig);
+  profileStore.setAvatarPreset(selectedAvatarPreset);
+  view?.setLocalAvatarConfig?.(selectedAvatarConfig);
+  renderAvatarGrid();
+  if (syncNetwork) {
+    if (mpClient.status === 'connected') {
+      mpClient.setAvatar(selectedAvatarPreset, selectedAvatarConfig);
+    }
+    if (currentUser) {
+      authClient
+        .updateProfile({
+          avatarPreset: selectedAvatarPreset,
+          avatarConfig: selectedAvatarConfig,
+          ...(game ? { stay: game.stay.toJSON(), room: game.room?.toJSON?.() } : {}),
+        })
+        .then((res) => {
+          if (res?.user) currentUser = res.user;
+        })
+        .catch(() => {});
+    } else if (profileStore.getGuestToken()) {
+      mpClient.flushProfileHttp({
+        token: profileStore.getGuestToken(),
+        avatarPreset: selectedAvatarPreset,
+        avatarConfig: selectedAvatarConfig,
+        ...(game ? { stay: game.stay.toJSON(), room: game.room?.toJSON?.() } : {}),
+      });
+    }
+  }
+}
+
 function renderAvatarGrid() {
   const grid = $('mp-avatar-grid');
-  if (!grid) return;
-  grid.innerHTML = '';
-  for (let i = 0; i < AVATAR_PRESETS.length; i++) {
-    const preset = AVATAR_PRESETS[i];
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'mp-avatar-btn' + (i === selectedAvatarPreset ? ' selected' : '');
-    btn.setAttribute('role', 'radio');
-    btn.setAttribute('aria-checked', String(i === selectedAvatarPreset));
-    const hex = '#' + preset.coatColor.toString(16).padStart(6, '0');
-    btn.innerHTML = `<span class="mp-avatar-swatch" style="background:${hex}"></span><span>${preset.label}</span>`;
-    btn.onclick = () => {
-      selectedAvatarPreset = normalizeAvatarPreset(i);
-      profileStore.setAvatarPreset(selectedAvatarPreset);
-      view?.setLocalAvatarPreset?.(selectedAvatarPreset);
-      renderAvatarGrid();
-      if ($('mp-selected-avatar-label')) {
-        $('mp-selected-avatar-label').textContent = preset.label;
-      }
-      if (mpClient.status === 'connected') {
-        mpClient.setAvatar(selectedAvatarPreset);
-      }
-    };
-    grid.appendChild(btn);
+  if (grid) {
+    grid.innerHTML = '';
+    for (let i = 0; i < AVATAR_PRESETS.length; i++) {
+      const preset = AVATAR_PRESETS[i];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'mp-avatar-btn' + (i === selectedAvatarPreset ? ' selected' : '');
+      btn.setAttribute('role', 'radio');
+      btn.setAttribute('aria-checked', String(i === selectedAvatarPreset));
+      const hex = '#' + preset.coatColor.toString(16).padStart(6, '0');
+      btn.innerHTML = `<span class="mp-avatar-swatch" style="background:${hex}"></span><span>${preset.label}</span>`;
+      btn.onclick = () => {
+        if (isPlayerInMall(game?.player)) {
+          const notice = '🏨 의상 변경은 호텔에서만 가능합니다. 호텔로 이동해 갈아입어 주세요!';
+          say(notice);
+          if (game?.active) {
+            game.message(notice);
+            game.messageUntil = performance.now() + 4000;
+          }
+          return;
+        }
+        const owned = game?.stay?.ownedAvatarItems ?? DEFAULT_OWNED_ITEMS;
+        const sanitized = sanitizeEquippedConfig(avatarConfigFromPreset(i), owned, selectedAvatarConfig);
+        applyLocalAvatarConfig(sanitized, { syncNetwork: true });
+      };
+      grid.appendChild(btn);
+    }
   }
-  const label = AVATAR_PRESETS[selectedAvatarPreset]?.label || '';
+  const label = formatAvatarSummaryLabel(selectedAvatarConfig);
   if ($('mp-selected-avatar-label')) {
     $('mp-selected-avatar-label').textContent = label;
   }
@@ -1450,12 +1677,16 @@ async function runMultiplayerJoin(mode, { code = '', fromShareLink = false } = {
   const JOIN_TIMEOUT_MS = 5000;
   let timer = null;
   try {
+    const joinOpts = {
+      avatarConfig: selectedAvatarConfig,
+      authToken: currentAuthToken,
+    };
     const joinPromise =
       mode === 'create'
-        ? mpClient.createPrivateRoom(selectedAvatarPreset, profileStore.getGuestToken())
+        ? mpClient.createPrivateRoom(selectedAvatarPreset, profileStore.getGuestToken(), joinOpts)
         : mode === 'code'
-          ? mpClient.joinByCode(code, selectedAvatarPreset, profileStore.getGuestToken())
-          : mpClient.quickJoin(selectedAvatarPreset, profileStore.getGuestToken());
+          ? mpClient.joinByCode(code, selectedAvatarPreset, profileStore.getGuestToken(), joinOpts)
+          : mpClient.quickJoin(selectedAvatarPreset, profileStore.getGuestToken(), joinOpts);
 
     await Promise.race([
       joinPromise,
@@ -1515,25 +1746,50 @@ const mpClient = new MultiplayerClient({
       profileStore.setGuestToken(guestToken);
     }
     if (profile) {
-      selectedAvatarPreset = normalizeAvatarPreset(profile.avatarPreset);
-      profileStore.setAvatarPreset(selectedAvatarPreset);
-      view?.setLocalAvatarPreset?.(selectedAvatarPreset);
-      renderAvatarGrid();
+      const nextCfg = profile.avatarConfig
+        ? normalizeAvatarConfig(profile.avatarConfig, profile.avatarPreset)
+        : avatarConfigFromPreset(profile.avatarPreset);
+      applyLocalAvatarConfig(nextCfg, { syncNetwork: false });
       if (profile.stay && game?.stay) {
-        game.stay.loadJSON(profile.stay);
+        const localBefore = game.stay.toJSON();
+        const merged = mergeStayShopState(profile.stay, localBefore);
+        game.stay.loadJSON(merged || profile.stay);
         if (profile.room && game.room) {
           game.room.loadJSON(profile.room);
         }
         game.lastKnownVipTierId = game.stay?.vipTier?.id || 'classic';
         game.updateKeycardUI?.();
         profileStore.save(game.stay, game.room);
-      } else if (game?.stay && (game.stay.points > 0 || game.stay.keycard)) {
+        if (
+          merged &&
+          ((merged.purchaseHistory?.length || 0) > (profile.stay.purchaseHistory?.length || 0) ||
+            (merged.ownedAvatarItems?.length || 0) > (profile.stay.ownedAvatarItems?.length || 0))
+        ) {
+          mpClient.saveProfile({
+            stay: merged,
+            room: game.room?.toJSON?.(),
+            avatarPreset: selectedAvatarPreset,
+            avatarConfig: selectedAvatarConfig,
+            force: true,
+          });
+        }
+      } else if (
+        game?.stay &&
+        (game.stay.points > 0 ||
+          game.stay.keycard ||
+          game.stay.purchaseHistory.length > 0 ||
+          game.stay.ownedAvatarItems.size > DEFAULT_OWNED_ITEMS.length)
+      ) {
         mpClient.saveProfile({
           stay: game.stay.toJSON(),
           room: game.room?.toJSON?.(),
           avatarPreset: selectedAvatarPreset,
+          avatarConfig: selectedAvatarConfig,
           force: true,
         });
+      }
+      if ($('avatar-studio-dialog')?.open) {
+        renderStudioControls();
       }
     }
   },
@@ -1646,6 +1902,8 @@ const mpClient = new MultiplayerClient({
 });
 
 function openMpLobby() {
+  game?.clearInput?.();
+  document.exitPointerLock?.();
   renderAvatarGrid();
   renderMultiplayerHUD();
   setMpDialogStatus('');
@@ -1658,6 +1916,738 @@ function openMpLobby() {
 
 function closeMpLobby() {
   const dlg = $('mp-dialog');
+  if (!dlg) return;
+  if (typeof dlg.close === 'function') dlg.close();
+  else dlg.removeAttribute('open');
+}
+
+function setAuthStatus(text = '', isError = false) {
+  const el = $('auth-dialog-status');
+  if (!el) return;
+  if (!text) {
+    el.hidden = true;
+    el.textContent = '';
+    el.classList.remove('error');
+    return;
+  }
+  el.hidden = false;
+  el.textContent = text;
+  el.classList.toggle('error', Boolean(isError));
+}
+
+function setAuthTab(mode = 'login') {
+  authDialogMode = mode === 'signup' ? 'signup' : 'login';
+  const isSignup = authDialogMode === 'signup';
+  $('auth-tab-login')?.classList.toggle('active', !isSignup);
+  $('auth-tab-signup')?.classList.toggle('active', isSignup);
+  $('auth-tab-login')?.setAttribute('aria-selected', String(!isSignup));
+  $('auth-tab-signup')?.setAttribute('aria-selected', String(isSignup));
+  if ($('auth-nickname-field')) $('auth-nickname-field').hidden = !isSignup;
+  if ($('auth-password-input')) {
+    $('auth-password-input').setAttribute('autocomplete', isSignup ? 'new-password' : 'current-password');
+  }
+  if ($('auth-submit-btn')) {
+    $('auth-submit-btn').textContent = isSignup ? '회원가입하고 저장하기' : '로그인';
+  }
+  setAuthStatus('');
+}
+
+function renderAuthUI() {
+  const signedIn = Boolean(currentUser);
+  const topBtn = $('auth-toggle-btn');
+  if (topBtn) {
+    topBtn.classList.toggle('signed-in', signedIn);
+    topBtn.textContent = signedIn ? `🟢 ${currentUser.nickname}` : '👤 로그인';
+  }
+
+  const welcomeStatus = $('welcome-auth-status');
+  if (welcomeStatus) {
+    welcomeStatus.classList.toggle('signed-in', signedIn);
+    welcomeStatus.textContent = signedIn
+      ? `✅ ${currentUser.nickname}님으로 로그인됨 (${currentUser.googleLinked ? 'Google 연동' : '회원 계정'})`
+      : '게스트 모드 · 로그인 시 캐릭터·진행도 영구 보관';
+  }
+  if ($('welcome-google-btn')) {
+    $('welcome-google-btn').hidden = signedIn;
+  }
+  if ($('welcome-auth-btn')) {
+    $('welcome-auth-btn').textContent = signedIn ? '👤 내 계정 관리' : '👤 로그인 · 가입';
+  }
+
+  if ($('auth-logged-out-view')) $('auth-logged-out-view').hidden = signedIn;
+  if ($('auth-logged-in-view')) $('auth-logged-in-view').hidden = !signedIn;
+  if ($('auth-dialog-title')) {
+    $('auth-dialog-title').textContent = signedIn ? '내 회원 계정' : '회원 로그인 · 회원가입';
+  }
+  if ($('auth-google-btn')) {
+    $('auth-google-btn').disabled = !googleOAuthEnabled;
+  }
+  if ($('auth-google-note')) {
+    $('auth-google-note').hidden = googleOAuthEnabled;
+    if (!googleOAuthEnabled) {
+      $('auth-google-note').textContent =
+        'ℹ️ Google OAuth 클라이언트 키(GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET)가 서버에 설정되면 원클릭 Google 연동을 바로 사용할 수 있습니다.';
+    }
+  }
+
+  if (signedIn) {
+    if ($('auth-account-nickname')) $('auth-account-nickname').textContent = currentUser.nickname;
+    if ($('auth-account-email')) $('auth-account-email').textContent = currentUser.email || currentUser.googleEmail || '연동된 계정';
+    if ($('auth-google-badge')) $('auth-google-badge').hidden = !currentUser.googleLinked;
+    if ($('auth-profile-nickname')) $('auth-profile-nickname').value = currentUser.nickname;
+    const avatarEl = $('auth-account-avatar');
+    if (avatarEl) {
+      if (currentUser.googlePicture) {
+        avatarEl.innerHTML = `<img src="${currentUser.googlePicture}" alt="프로필 이미지" referrerpolicy="no-referrer">`;
+      } else {
+        avatarEl.textContent = (currentUser.nickname || 'G').slice(0, 1).toUpperCase();
+      }
+    }
+  }
+
+  if ($('studio-save-hint')) {
+    $('studio-save-hint').textContent = signedIn
+      ? `✅ '${currentUser.nickname}' 회원 계정에 커스텀 캐릭터가 영구 저장됩니다.`
+      : '💾 게스트 로컬 저장 중 · 로그인하면 어느 기기에서나 캐릭터를 유지할 수 있습니다.';
+  }
+}
+
+function applyAuthenticatedUser(user, authToken = null) {
+  currentUser = user || null;
+  if (authToken !== undefined) currentAuthToken = authToken;
+  if (user) {
+    const cfg = user.avatarConfig
+      ? normalizeAvatarConfig(user.avatarConfig, user.avatarPreset)
+      : avatarConfigFromPreset(user.avatarPreset);
+    applyLocalAvatarConfig(cfg, { syncNetwork: false });
+    if (user.stay && game?.stay) {
+      game.stay.loadJSON(user.stay);
+      if (user.room && game.room) {
+        game.room.loadJSON(user.room);
+      }
+      game.lastKnownVipTierId = game.stay?.vipTier?.id || 'classic';
+      game.updateKeycardUI?.();
+      profileStore.save(game.stay, game.room);
+    }
+  }
+  renderAuthUI();
+}
+
+function openAuthDialog(tab = 'login') {
+  game?.clearInput?.();
+  document.exitPointerLock?.();
+  setAuthTab(tab);
+  renderAuthUI();
+  setAuthStatus('');
+  const dlg = $('auth-dialog');
+  if (dlg && !dlg.open) {
+    if (typeof dlg.showModal === 'function') dlg.showModal();
+    else dlg.setAttribute('open', '');
+  }
+}
+
+function closeAuthDialog() {
+  const dlg = $('auth-dialog');
+  if (!dlg) return;
+  if (typeof dlg.close === 'function') dlg.close();
+  else dlg.removeAttribute('open');
+}
+
+function startGoogleOAuth() {
+  if (!googleOAuthEnabled) {
+    openAuthDialog('login');
+    setAuthStatus('Google OAuth 환경변수(GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET)가 아직 설정되지 않았습니다.', true);
+    return;
+  }
+  const url = authClient.getGoogleLoginUrl({
+    guestToken: profileStore.getGuestToken(),
+    returnTo: window.location.pathname + window.location.search,
+  });
+  window.location.assign(url);
+}
+
+async function initAuth() {
+  const params = new URLSearchParams(window.location.search);
+  const authNotice = params.get('auth');
+  const authError = params.get('auth_error');
+  if (authNotice || authError) {
+    params.delete('auth');
+    params.delete('auth_error');
+    const qs = params.toString();
+    window.history?.replaceState?.(null, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
+  }
+
+  const [providers, me] = await Promise.all([authClient.getProviders(), authClient.getMe()]);
+  googleOAuthEnabled = Boolean(providers?.google?.enabled);
+  if (me?.authenticated && me.user) {
+    applyAuthenticatedUser(me.user, me.authToken);
+    if (authNotice === 'google_ok') {
+      const msg = `✅ Google 계정(${me.user.nickname})으로 로그인되었습니다!`;
+      say(msg);
+      if (game?.active) {
+        game.message(msg);
+        game.messageUntil = performance.now() + 5000;
+      }
+    }
+  } else {
+    renderAuthUI();
+    void ensureGuestServerProfile();
+    if (authError) {
+      openAuthDialog('login');
+      setAuthStatus(`Google 로그인에 실패했습니다 (${authError}). 다시 시도해 주세요.`, true);
+    }
+  }
+}
+
+// === Character Customization Studio ===
+function ensurePreviewStage() {
+  if (!previewStage && $('avatar-preview-canvas')) {
+    previewStage = new AvatarPreviewStage($('avatar-preview-canvas'));
+  }
+  return previewStage;
+}
+
+function setStudioCameraMode(mode) {
+  const stage = ensurePreviewStage();
+  stage?.setFocusMode(mode);
+  $('studio-cam-full')?.classList.toggle('active', mode !== 'face');
+  $('studio-cam-face')?.classList.toggle('active', mode === 'face');
+}
+
+function updateStudioDraft(patch) {
+  studioDraftConfig = normalizeAvatarConfig({ ...studioDraftConfig, ...patch }, studioDraftConfig?.preset ?? 0);
+  ensurePreviewStage()?.setAvatarConfig(studioDraftConfig);
+  renderStudioControls();
+}
+
+function getStayCoins() {
+  return game?.stay?.coins ?? STARTING_COINS;
+}
+
+function getOwnedAvatarSet() {
+  return game?.stay?.ownedAvatarItems ?? DEFAULT_OWNED_ITEMS;
+}
+
+function canEquipAvatarNow() {
+  return canEquipAvatarAtLocation({
+    inMall: isPlayerInMall(game?.player),
+    fromShop: studioOpenedFromShop,
+  });
+}
+
+function renderStudioWalletAndFooter() {
+  const coins = getStayCoins();
+  const ownedSet = getOwnedAvatarSet();
+  const canEquip = canEquipAvatarNow();
+  const paidCatalog = SHOP_CATALOG.filter((item) => item.price > 0);
+  const ownedPaidCount = paidCatalog.filter((item) => isItemOwned(ownedSet, item.category, item.id)).length;
+
+  if ($('studio-wallet-badge')) {
+    $('studio-wallet-badge').textContent = `🪙 ${coins} 코인`;
+  }
+  if ($('studio-owned-count')) {
+    $('studio-owned-count').textContent = `보유 상품 ${ownedPaidCount}/${paidCatalog.length}`;
+  }
+  if ($('avatar-studio-title')) {
+    $('avatar-studio-title').textContent = activeShopTitle;
+  }
+
+  const cartBar = $('studio-cart-bar');
+  const applyBtn = $('studio-apply-btn');
+  const saveHint = $('studio-save-hint');
+  if (!studioDraftConfig) return;
+
+  const { items: unownedItems, totalCost } = getUnownedItemsInConfig(studioDraftConfig, ownedSet);
+  if (unownedItems.length === 0) {
+    if (cartBar) {
+      cartBar.hidden = true;
+      cartBar.classList.remove('insufficient');
+      cartBar.innerHTML = '';
+    }
+    if (applyBtn) {
+      applyBtn.disabled = !canEquip;
+      applyBtn.textContent = canEquip ? '✨ 저장 및 장착' : '🏨 호텔에서만 장착 가능';
+    }
+    if (saveHint) {
+      if (!canEquip) {
+        saveHint.textContent = '🛍️ 상점(몰)에서는 시착과 구매만 가능합니다. 호텔로 이동해 옷장에서 갈아입어 주세요!';
+      } else {
+        saveHint.textContent = currentUser
+          ? `✅ '${currentUser.nickname}' 회원 계정에 커스텀 캐릭터가 영구 저장됩니다.`
+          : '💾 보유 중인 스타일은 즉시 장착할 수 있으며 자동 저장됩니다.';
+      }
+    }
+    return;
+  }
+
+  const canAfford = coins >= totalCost;
+  if (cartBar) {
+    cartBar.hidden = false;
+    cartBar.classList.toggle('insufficient', !canAfford);
+    const summaryNames = unownedItems.map((i) => `${i.label}(${i.price}🪙)`).join(', ');
+    cartBar.innerHTML = '';
+    const textSpan = document.createElement('span');
+    textSpan.textContent = canAfford
+      ? `🛒 시착 중 (미보유): ${summaryNames} · 총 ${totalCost}🪙`
+      : `🪙 코인 부족 (${totalCost - coins}🪙 부족) · 시착 중 (미보유): ${summaryNames}`;
+    const revertBtn = document.createElement('button');
+    revertBtn.type = 'button';
+    revertBtn.className = 'studio-cart-revert-btn';
+    revertBtn.textContent = '미보유 해제';
+    revertBtn.onclick = () => {
+      studioDraftConfig = sanitizeEquippedConfig(studioDraftConfig, getOwnedAvatarSet(), selectedAvatarConfig);
+      ensurePreviewStage()?.setAvatarConfig(studioDraftConfig);
+      renderStudioControls();
+    };
+    cartBar.appendChild(textSpan);
+    cartBar.appendChild(revertBtn);
+  }
+  if (applyBtn) {
+    applyBtn.disabled = !canAfford;
+    if (!canAfford) {
+      applyBtn.textContent = `🪙 코인 부족 (${totalCost - coins}🪙)`;
+    } else {
+      applyBtn.textContent = canEquip
+        ? `🛍️ ${totalCost}🪙 구매 후 장착`
+        : `🛍️ ${totalCost}🪙 구매 (옷장 보관)`;
+    }
+  }
+  if (saveHint) {
+    if (!canAfford) {
+      saveHint.textContent = '호텔·몰 체험, 퀘스트 완료, NPC 대화로 코인을 모은 뒤 구매할 수 있습니다!';
+    } else if (!canEquip) {
+      saveHint.textContent = '구매한 아이템은 옷장에 보관되며, 호텔로 이동해 실제로 갈아입을 수 있습니다.';
+    } else {
+      saveHint.textContent = `선택한 미보유 아이템 ${unownedItems.length}종을 코인으로 구매해 즉시 장착합니다.`;
+    }
+  }
+}
+
+function appendOptionGroup(container, title, category, currentValue, options, onSelect) {
+  const ownedSet = getOwnedAvatarSet();
+  const group = document.createElement('section');
+  group.className = 'studio-group';
+  const head = document.createElement('div');
+  head.className = 'studio-group-head';
+  head.innerHTML = `<strong>${title}</strong><small>${getOptionLabel(options, currentValue)}</small>`;
+  group.appendChild(head);
+
+  const grid = document.createElement('div');
+  grid.className = 'studio-option-grid';
+  for (const opt of options) {
+    const shopItem = getShopItem(category, opt.id);
+    const owned = isItemOwned(ownedSet, category, opt.id);
+    const price = shopItem?.price ?? 0;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className =
+      'studio-option-btn' +
+      (opt.id === currentValue ? ' selected' : '') +
+      (!owned && price > 0 ? ' locked' : '');
+    const labelSpan = document.createElement('span');
+    labelSpan.textContent = opt.label;
+    btn.appendChild(labelSpan);
+    if (!owned && price > 0) {
+      const tag = document.createElement('span');
+      tag.className = 'studio-price-tag';
+      tag.textContent = `🪙 ${price}`;
+      btn.appendChild(tag);
+    } else if (price > 0) {
+      const tag = document.createElement('span');
+      tag.className = 'studio-owned-tag';
+      tag.textContent = '보유 중';
+      btn.appendChild(tag);
+    }
+    btn.onclick = () => onSelect(opt.id);
+    grid.appendChild(btn);
+  }
+  group.appendChild(grid);
+  container.appendChild(group);
+}
+
+function appendColorGroup(container, title, currentColor, palette, onSelect) {
+  const group = document.createElement('section');
+  group.className = 'studio-group';
+  const hex = colorIntToHex(currentColor);
+  const head = document.createElement('div');
+  head.className = 'studio-group-head';
+  head.innerHTML = `<strong>${title}</strong><small>${hex.toUpperCase()}</small>`;
+  group.appendChild(head);
+
+  const row = document.createElement('div');
+  row.className = 'studio-swatch-row';
+  for (const col of palette) {
+    const swatchHex = colorIntToHex(col);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'studio-swatch-btn' + (col === currentColor ? ' selected' : '');
+    btn.style.background = swatchHex;
+    btn.title = swatchHex;
+    btn.setAttribute('aria-label', `${title} ${swatchHex}`);
+    btn.onclick = () => onSelect(col);
+    row.appendChild(btn);
+  }
+  const picker = document.createElement('input');
+  picker.type = 'color';
+  picker.className = 'studio-color-input';
+  picker.value = hex;
+  picker.title = '직접 색상 선택';
+  picker.setAttribute('aria-label', `${title} 직접 색상 선택`);
+  picker.oninput = (e) => {
+    const val = String(e.target.value || '').toUpperCase();
+    const labelEl = head.querySelector('small');
+    if (labelEl) labelEl.textContent = val;
+    onSelect(e.target.value, true);
+  };
+  picker.onchange = (e) => onSelect(e.target.value, false);
+  row.appendChild(picker);
+  group.appendChild(row);
+  container.appendChild(group);
+}
+
+function renderShopTab(container) {
+  const coins = getStayCoins();
+  const ownedSet = getOwnedAvatarSet();
+
+  const filterRow = document.createElement('div');
+  filterRow.className = 'studio-shop-filters';
+  for (const f of [
+    { id: 'all', label: '전체 상품' },
+    { id: 'unowned', label: '구매 가능 (미보유)' },
+    { id: 'owned', label: '내 옷장 (보유)' },
+    { id: 'history', label: '🧾 구매 내역' },
+  ]) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'studio-shop-filter' + (activeShopFilter === f.id ? ' active' : '');
+    btn.textContent = f.label;
+    btn.onclick = () => {
+      activeShopFilter = f.id;
+      renderStudioControls();
+    };
+    filterRow.appendChild(btn);
+  }
+  container.appendChild(filterRow);
+
+  if (activeShopFilter === 'history') {
+    const history = game?.stay?.purchaseHistory || [];
+    if (history.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'studio-group';
+      empty.innerHTML =
+        '<small style="color:#9bb4c2">아직 구매 내역이 없습니다. 구매한 아이템은 서버에 영구 보존되어 다른 채널에서도 유지됩니다.</small>';
+      container.appendChild(empty);
+      return;
+    }
+    const list = document.createElement('div');
+    list.className = 'studio-history-list';
+    for (const rec of history) {
+      const row = document.createElement('div');
+      row.className = 'studio-history-row';
+      const dt = rec.purchasedAt
+        ? new Date(rec.purchasedAt).toLocaleString('ko-KR', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+        : '';
+      const shopTag = rec.shopName ? ` · ${rec.shopName}` : '';
+      const infoWrap = document.createElement('div');
+      infoWrap.className = 'studio-history-main';
+      const titleEl = document.createElement('strong');
+      titleEl.textContent = rec.label;
+      const subEl = document.createElement('small');
+      subEl.textContent = `${dt}${shopTag}`;
+      infoWrap.appendChild(titleEl);
+      infoWrap.appendChild(subEl);
+      const priceEl = document.createElement('span');
+      priceEl.className = 'studio-price-tag';
+      priceEl.textContent = `-${rec.price}🪙`;
+      row.appendChild(infoWrap);
+      row.appendChild(priceEl);
+      list.appendChild(row);
+    }
+    container.appendChild(list);
+    return;
+  }
+
+  const items = SHOP_CATALOG.filter((item) => {
+    if (item.price <= 0) return false;
+    const owned = isItemOwned(ownedSet, item.category, item.id);
+    if (activeShopFilter === 'unowned') return !owned;
+    if (activeShopFilter === 'owned') return owned;
+    return true;
+  });
+
+  if (items.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'studio-group';
+    empty.innerHTML = `<small style="color:#9bb4c2">${
+      activeShopFilter === 'unowned'
+        ? '🎉 모든 상점 아이템을 구매했습니다!'
+        : '아직 구매한 유료 아이템이 없습니다. 상점에서 코인으로 구매해 보세요!'
+    }</small>`;
+    container.appendChild(empty);
+    return;
+  }
+
+  const grid = document.createElement('div');
+  grid.className = 'studio-shop-grid';
+  for (const item of items) {
+    const owned = isItemOwned(ownedSet, item.category, item.id);
+    const equipped = studioDraftConfig?.[item.category] === item.id;
+    const card = document.createElement('article');
+    card.className = 'studio-shop-card' + (equipped ? ' equipped' : '');
+
+    const top = document.createElement('div');
+    top.className = 'studio-shop-card-top';
+    top.innerHTML = `<span class="studio-shop-card-cat">${item.categoryLabel}</span>
+      <span class="studio-shop-card-name">${item.label}</span>
+      <span class="${owned ? 'studio-owned-tag' : 'studio-price-tag'}">${
+        equipped ? '✨ 착용 중' : owned ? '✅ 보유 중' : `🪙 ${item.price} 코인`
+      }</span>`;
+    card.appendChild(top);
+
+    const actions = document.createElement('div');
+    actions.className = 'studio-shop-card-actions';
+
+    const canEquip = canEquipAvatarNow();
+    const tryBtn = document.createElement('button');
+    tryBtn.type = 'button';
+    tryBtn.className = 'studio-shop-btn';
+    tryBtn.textContent = equipped ? '시착 중' : '시착하기';
+    tryBtn.disabled = equipped;
+    tryBtn.onclick = () => {
+      updateStudioDraft({ [item.category]: item.id });
+    };
+    actions.appendChild(tryBtn);
+
+    if (!owned) {
+      const buyBtn = document.createElement('button');
+      buyBtn.type = 'button';
+      buyBtn.className = 'studio-shop-btn buy';
+      buyBtn.textContent = `${item.price}🪙 구매`;
+      buyBtn.disabled = coins < item.price;
+      buyBtn.onclick = () => {
+        if (!game?.stay) return;
+        const res = game.stay.purchaseAvatarItem(item.category, item.id, { shopName: activeShopTitle });
+        if (!res.ok) {
+          say(res.message);
+          renderStudioControls();
+          return;
+        }
+        sfx.playArcadeWin?.() ?? sfx.playAmenity?.();
+        studioDraftConfig = normalizeAvatarConfig(
+          { ...studioDraftConfig, [item.category]: item.id },
+          studioDraftConfig?.preset ?? 0
+        );
+        let notice = res.message;
+        if (canEquipAvatarNow()) {
+          const safeNext = sanitizeEquippedConfig(
+            { ...selectedAvatarConfig, [item.category]: item.id },
+            game.stay.ownedAvatarItems,
+            selectedAvatarConfig
+          );
+          applyLocalAvatarConfig(safeNext, { syncNetwork: true });
+        } else {
+          notice = `🛍️ [${item.label}] 구매 완료! 옷장에 보관되었습니다. 호텔로 이동해 갈아입을 수 있습니다.`;
+        }
+        persistStayAndAvatar();
+        ensurePreviewStage()?.setAvatarConfig(studioDraftConfig);
+        renderStudioControls();
+        say(notice);
+        if (game?.active) {
+          game.message(notice);
+          game.messageUntil = performance.now() + 4500;
+        }
+      };
+      actions.appendChild(buyBtn);
+    } else {
+      const equipBtn = document.createElement('button');
+      equipBtn.type = 'button';
+      equipBtn.className = 'studio-shop-btn equip';
+      if (!canEquip) {
+        equipBtn.textContent = '🏨 호텔에서 장착';
+        equipBtn.disabled = true;
+      } else {
+        equipBtn.textContent = equipped ? '장착됨' : '바로 장착';
+        equipBtn.disabled = equipped;
+        equipBtn.onclick = () => {
+          studioDraftConfig = normalizeAvatarConfig(
+            { ...studioDraftConfig, [item.category]: item.id },
+            studioDraftConfig?.preset ?? 0
+          );
+          const safeNext = sanitizeEquippedConfig(
+            { ...selectedAvatarConfig, [item.category]: item.id },
+            getOwnedAvatarSet(),
+            selectedAvatarConfig
+          );
+          applyLocalAvatarConfig(safeNext, { syncNetwork: true });
+          persistStayAndAvatar();
+          ensurePreviewStage()?.setAvatarConfig(studioDraftConfig);
+          renderStudioControls();
+        };
+      }
+      actions.appendChild(equipBtn);
+    }
+
+    card.appendChild(actions);
+    grid.appendChild(card);
+  }
+  container.appendChild(grid);
+}
+
+function renderStudioControls() {
+  const container = $('studio-controls');
+  if (!container || !studioDraftConfig) return;
+  container.innerHTML = '';
+
+  const c = studioDraftConfig;
+
+  if (activeStudioTab === 'shop') {
+    renderShopTab(container);
+  } else if (activeStudioTab === 'preset') {
+    const group = document.createElement('section');
+    group.className = 'studio-group';
+    group.innerHTML = `<div class="studio-group-head"><strong>기본 스타일 프리셋 (12종)</strong><small>${AVATAR_PRESETS[c.preset]?.label || ''}</small></div>`;
+    const grid = document.createElement('div');
+    grid.className = 'studio-option-grid';
+    const ownedSet = getOwnedAvatarSet();
+    for (let i = 0; i < AVATAR_PRESETS.length; i++) {
+      const p = AVATAR_PRESETS[i];
+      const presetCfg = avatarConfigFromPreset(i);
+      const { totalCost } = getUnownedItemsInConfig(presetCfg, ownedSet);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className =
+        'studio-option-btn' +
+        (i === c.preset ? ' selected' : '') +
+        (totalCost > 0 ? ' locked' : '');
+      const labelSpan = document.createElement('span');
+      labelSpan.textContent = p.label;
+      btn.appendChild(labelSpan);
+      if (totalCost > 0) {
+        const tag = document.createElement('span');
+        tag.className = 'studio-price-tag';
+        tag.textContent = `+🪙 ${totalCost}`;
+        btn.appendChild(tag);
+      }
+      btn.onclick = () => {
+        studioDraftConfig = presetCfg;
+        ensurePreviewStage()?.setAvatarConfig(studioDraftConfig);
+        renderStudioControls();
+      };
+      grid.appendChild(btn);
+    }
+    group.appendChild(grid);
+    container.appendChild(group);
+  } else if (activeStudioTab === 'face') {
+    appendColorGroup(container, '피부 톤', c.skinColor, SKIN_PALETTE, (v, liveOnly) => {
+      studioDraftConfig = normalizeAvatarConfig({ ...studioDraftConfig, skinColor: v });
+      ensurePreviewStage()?.setAvatarConfig(studioDraftConfig);
+      if (!liveOnly) renderStudioControls();
+    });
+    appendOptionGroup(container, '얼굴형', 'faceShape', c.faceShape, FACE_SHAPES, (v) => updateStudioDraft({ faceShape: v }));
+    appendOptionGroup(container, '눈 모양', 'eyeStyle', c.eyeStyle, EYE_STYLES, (v) => updateStudioDraft({ eyeStyle: v }));
+    appendColorGroup(container, '눈동자 색상', c.eyeColor, EYE_PALETTE, (v, liveOnly) => {
+      studioDraftConfig = normalizeAvatarConfig({ ...studioDraftConfig, eyeColor: v });
+      ensurePreviewStage()?.setAvatarConfig(studioDraftConfig);
+      if (!liveOnly) renderStudioControls();
+    });
+    appendOptionGroup(container, '눈썹 스타일', 'eyebrowStyle', c.eyebrowStyle, EYEBROW_STYLES, (v) => updateStudioDraft({ eyebrowStyle: v }));
+    appendOptionGroup(container, '입 모양 / 표정', 'mouthStyle', c.mouthStyle, MOUTH_STYLES, (v) => updateStudioDraft({ mouthStyle: v }));
+    appendColorGroup(container, '입술 색상', c.lipColor, LIP_PALETTE, (v, liveOnly) => {
+      studioDraftConfig = normalizeAvatarConfig({ ...studioDraftConfig, lipColor: v });
+      ensurePreviewStage()?.setAvatarConfig(studioDraftConfig);
+      if (!liveOnly) renderStudioControls();
+    });
+    appendOptionGroup(container, '볼터치', 'blush', c.blush, BLUSH_STYLES, (v) => updateStudioDraft({ blush: v }));
+    appendOptionGroup(container, '안경 / 선글라스', 'glasses', c.glasses, GLASSES_STYLES, (v) => updateStudioDraft({ glasses: v }));
+    appendOptionGroup(container, '수염', 'facialHair', c.facialHair, FACIAL_HAIR_STYLES, (v) => updateStudioDraft({ facialHair: v }));
+  } else if (activeStudioTab === 'hair') {
+    appendOptionGroup(container, '헤어스타일', 'hairStyle', c.hairStyle, HAIR_STYLES, (v) => updateStudioDraft({ hairStyle: v }));
+    appendColorGroup(container, '헤어 컬러', c.hairColor, HAIR_PALETTE, (v, liveOnly) => {
+      studioDraftConfig = normalizeAvatarConfig({ ...studioDraftConfig, hairColor: v });
+      ensurePreviewStage()?.setAvatarConfig(studioDraftConfig);
+      if (!liveOnly) renderStudioControls();
+    });
+  } else if (activeStudioTab === 'outfit') {
+    appendOptionGroup(container, '상의 스타일', 'topStyle', c.topStyle, TOP_STYLES, (v) => updateStudioDraft({ topStyle: v }));
+    appendColorGroup(container, '상의 메인 색상', c.topColor, OUTFIT_PALETTE, (v, liveOnly) => {
+      studioDraftConfig = normalizeAvatarConfig({ ...studioDraftConfig, topColor: v });
+      ensurePreviewStage()?.setAvatarConfig(studioDraftConfig);
+      if (!liveOnly) renderStudioControls();
+    });
+    appendColorGroup(container, '이너 셔츠 색상', c.innerColor, [0xf2f0ea, 0x1b1e24, 0xd8e2ec, 0xf3dec2, 0x2d3b45, 0xf6d6dc], (v, liveOnly) => {
+      studioDraftConfig = normalizeAvatarConfig({ ...studioDraftConfig, innerColor: v });
+      ensurePreviewStage()?.setAvatarConfig(studioDraftConfig);
+      if (!liveOnly) renderStudioControls();
+    });
+    appendColorGroup(container, '포인트 · 넥타이 · 리본 색상', c.accentColor, ACCENT_PALETTE, (v, liveOnly) => {
+      studioDraftConfig = normalizeAvatarConfig({ ...studioDraftConfig, accentColor: v });
+      ensurePreviewStage()?.setAvatarConfig(studioDraftConfig);
+      if (!liveOnly) renderStudioControls();
+    });
+    appendOptionGroup(container, '하의 스타일', 'bottomStyle', c.bottomStyle, BOTTOM_STYLES, (v) => updateStudioDraft({ bottomStyle: v }));
+    appendColorGroup(container, '하의 색상', c.bottomColor, OUTFIT_PALETTE, (v, liveOnly) => {
+      studioDraftConfig = normalizeAvatarConfig({ ...studioDraftConfig, bottomColor: v });
+      ensurePreviewStage()?.setAvatarConfig(studioDraftConfig);
+      if (!liveOnly) renderStudioControls();
+    });
+  } else if (activeStudioTab === 'shoes') {
+    appendOptionGroup(container, '신발 스타일', 'shoeStyle', c.shoeStyle, SHOE_STYLES, (v) => updateStudioDraft({ shoeStyle: v }));
+    appendColorGroup(container, '신발 색상', c.shoeColor, SHOE_PALETTE, (v, liveOnly) => {
+      studioDraftConfig = normalizeAvatarConfig({ ...studioDraftConfig, shoeColor: v });
+      ensurePreviewStage()?.setAvatarConfig(studioDraftConfig);
+      if (!liveOnly) renderStudioControls();
+    });
+  } else if (activeStudioTab === 'accessories') {
+    appendOptionGroup(container, '모자 / 헤드웨어', 'hat', c.hat, HAT_STYLES, (v) => updateStudioDraft({ hat: v }));
+    appendColorGroup(container, '모자 색상', c.hatColor, OUTFIT_PALETTE, (v, liveOnly) => {
+      studioDraftConfig = normalizeAvatarConfig({ ...studioDraftConfig, hatColor: v });
+      ensurePreviewStage()?.setAvatarConfig(studioDraftConfig);
+      if (!liveOnly) renderStudioControls();
+    });
+    appendOptionGroup(container, '손 소품', 'prop', c.prop, PROP_STYLES, (v) => updateStudioDraft({ prop: v }));
+    appendOptionGroup(container, '가방', 'bag', c.bag, BAG_STYLES, (v) => updateStudioDraft({ bag: v }));
+    appendColorGroup(container, '가방 색상', c.bagColor, ACCENT_PALETTE, (v, liveOnly) => {
+      studioDraftConfig = normalizeAvatarConfig({ ...studioDraftConfig, bagColor: v });
+      ensurePreviewStage()?.setAvatarConfig(studioDraftConfig);
+      if (!liveOnly) renderStudioControls();
+    });
+  }
+
+  renderStudioWalletAndFooter();
+}
+
+function setStudioTab(tab) {
+  activeStudioTab = tab || 'shop';
+  document.querySelectorAll('#studio-tabs .studio-tab').forEach((btn) => {
+    const active = btn.dataset.studioTab === activeStudioTab;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+  setStudioCameraMode(activeStudioTab === 'face' || activeStudioTab === 'hair' ? 'face' : 'full');
+  renderStudioControls();
+}
+
+function openAvatarStudio(initialTab = 'shop', { shopTitle = '', fromShop = false } = {}) {
+  game?.clearInput?.();
+  document.exitPointerLock?.();
+  studioOpenedFromShop = Boolean(fromShop);
+  activeShopTitle = shopTitle ? `🛍️ ${shopTitle} · 스타일 상점` : '🛍️ 캐릭터 스타일 상점 & 옷장';
+  studioDraftConfig = normalizeAvatarConfig(selectedAvatarConfig, selectedAvatarPreset);
+  renderAuthUI();
+  const dlg = $('avatar-studio-dialog');
+  if (dlg && !dlg.open) {
+    if (typeof dlg.showModal === 'function') dlg.showModal();
+    else dlg.setAttribute('open', '');
+  }
+  const stage = ensurePreviewStage();
+  stage?.setAvatarConfig(studioDraftConfig);
+  stage?.start();
+  setStudioTab(initialTab);
+}
+
+function closeAvatarStudio() {
+  previewStage?.stop();
+  const dlg = $('avatar-studio-dialog');
   if (!dlg) return;
   if (typeof dlg.close === 'function') dlg.close();
   else dlg.removeAttribute('open');
@@ -1695,6 +2685,197 @@ renderCommFeed([]);
 
 if ($('mp-toggle-btn')) $('mp-toggle-btn').onclick = openMpLobby;
 if ($('welcome-mp-btn')) $('welcome-mp-btn').onclick = openMpLobby;
+if ($('welcome-avatar-customize-btn')) $('welcome-avatar-customize-btn').onclick = () => openAvatarStudio('face');
+if ($('welcome-auth-btn')) $('welcome-auth-btn').onclick = () => openAuthDialog('login');
+if ($('welcome-google-btn')) $('welcome-google-btn').onclick = startGoogleOAuth;
+if ($('avatar-studio-btn')) $('avatar-studio-btn').onclick = () => openAvatarStudio('shop');
+if ($('auth-toggle-btn')) $('auth-toggle-btn').onclick = () => openAuthDialog('login');
+if ($('mp-open-studio-btn')) {
+  $('mp-open-studio-btn').onclick = () => {
+    closeMpLobby();
+    openAvatarStudio('outfit');
+  };
+}
+if ($('mp-avatar-open-btn')) $('mp-avatar-open-btn').onclick = () => openAvatarStudio('outfit');
+
+// Auth Dialog handlers
+if ($('auth-dialog-close')) $('auth-dialog-close').onclick = closeAuthDialog;
+if ($('auth-tab-login')) $('auth-tab-login').onclick = () => setAuthTab('login');
+if ($('auth-tab-signup')) $('auth-tab-signup').onclick = () => setAuthTab('signup');
+if ($('auth-google-btn')) $('auth-google-btn').onclick = startGoogleOAuth;
+if ($('auth-open-studio-btn')) {
+  $('auth-open-studio-btn').onclick = () => {
+    closeAuthDialog();
+    openAvatarStudio('face');
+  };
+}
+if ($('auth-form')) {
+  $('auth-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const email = $('auth-email-input')?.value?.trim() || '';
+    const password = $('auth-password-input')?.value || '';
+    const nickname = $('auth-signup-nickname')?.value?.trim() || '';
+    const submitBtn = $('auth-submit-btn');
+    if (submitBtn) submitBtn.disabled = true;
+    setAuthStatus(authDialogMode === 'signup' ? '회원가입 처리 중...' : '로그인 확인 중...');
+    try {
+      const res =
+        authDialogMode === 'signup'
+          ? await authClient.register({
+              email,
+              password,
+              nickname: nickname || undefined,
+              avatarPreset: selectedAvatarPreset,
+              avatarConfig: selectedAvatarConfig,
+              stay: game?.stay?.toJSON?.(),
+              room: game?.room?.toJSON?.(),
+              guestToken: profileStore.getGuestToken(),
+            })
+          : await authClient.login({ email, password });
+
+      if (res?.user) {
+        applyAuthenticatedUser(res.user, res.authToken);
+        closeAuthDialog();
+        const msg = `✅ ${res.user.nickname}님, 환영합니다!`;
+        say(msg);
+        if (game?.active) {
+          game.message(msg);
+          game.messageUntil = performance.now() + 4500;
+        }
+      }
+    } catch (err) {
+      setAuthStatus(err?.message || '인증 처리 중 오류가 발생했습니다.', true);
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  };
+}
+if ($('auth-profile-form')) {
+  $('auth-profile-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const nickname = $('auth-profile-nickname')?.value?.trim() || '';
+    if (nickname.length < 2) {
+      setAuthStatus('닉네임은 2자 이상 입력해 주세요.', true);
+      return;
+    }
+    try {
+      const res = await authClient.updateProfile({ nickname });
+      if (res?.user) {
+        applyAuthenticatedUser(res.user);
+        setAuthStatus('✅ 닉네임이 변경되었습니다.');
+      }
+    } catch (err) {
+      setAuthStatus(err?.message || '닉네임 변경에 실패했습니다.', true);
+    }
+  };
+}
+if ($('auth-logout-btn')) {
+  $('auth-logout-btn').onclick = async () => {
+    try {
+      await authClient.logout();
+    } catch {}
+    currentUser = null;
+    currentAuthToken = null;
+    renderAuthUI();
+    closeAuthDialog();
+    say('로그아웃되었습니다.');
+    if (game?.active) {
+      game.message('👤 로그아웃되어 게스트 모드로 전환되었습니다.');
+      game.messageUntil = performance.now() + 4000;
+    }
+  };
+}
+
+// Character Studio handlers
+document.querySelectorAll('#studio-tabs .studio-tab').forEach((btn) => {
+  btn.onclick = () => setStudioTab(btn.dataset.studioTab);
+});
+if ($('studio-cam-full')) $('studio-cam-full').onclick = () => setStudioCameraMode('full');
+if ($('studio-cam-face')) $('studio-cam-face').onclick = () => setStudioCameraMode('face');
+if ($('studio-random-btn')) {
+  $('studio-random-btn').onclick = () => {
+    studioDraftConfig = randomizeAvatarConfig();
+    ensurePreviewStage()?.setAvatarConfig(studioDraftConfig);
+    renderStudioControls();
+  };
+}
+if ($('studio-reset-btn')) {
+  $('studio-reset-btn').onclick = () => {
+    studioDraftConfig = avatarConfigFromPreset(0);
+    ensurePreviewStage()?.setAvatarConfig(studioDraftConfig);
+    renderStudioControls();
+  };
+}
+if ($('avatar-studio-close')) $('avatar-studio-close').onclick = closeAvatarStudio;
+if ($('studio-cancel-btn')) $('studio-cancel-btn').onclick = closeAvatarStudio;
+if ($('avatar-studio-dialog')) {
+  $('avatar-studio-dialog').addEventListener('close', () => previewStage?.stop());
+}
+if ($('studio-apply-btn')) {
+  $('studio-apply-btn').onclick = () => {
+    if (!studioDraftConfig) {
+      closeAvatarStudio();
+      return;
+    }
+    const ownedSet = getOwnedAvatarSet();
+    const { items: unownedItems } = getUnownedItemsInConfig(studioDraftConfig, ownedSet);
+    const canEquip = canEquipAvatarNow();
+
+    if (!canEquip) {
+      if (unownedItems.length === 0) {
+        const notice = '🏨 상점에서는 시착만 가능합니다. 호텔로 이동해 갈아입어 주세요!';
+        say(notice);
+        if (game?.active) {
+          game.message(notice);
+          game.messageUntil = performance.now() + 4500;
+        }
+        return;
+      }
+      if (!game?.stay) return;
+      const purchaseRes = game.stay.purchaseAvatarItems(unownedItems, { shopName: activeShopTitle });
+      if (!purchaseRes.ok) {
+        renderStudioWalletAndFooter();
+        say(purchaseRes.message);
+        return;
+      }
+      sfx.playArcadeWin?.() ?? sfx.playAmenity?.();
+      persistStayAndAvatar();
+      renderStudioControls();
+      const notice = `🛍️ ${purchaseRes.purchased.length}개 아이템 구매 완료! 옷장에 보관되었습니다. 호텔로 이동해 갈아입어 주세요.`;
+      say(notice);
+      if (game?.active) {
+        game.message(notice);
+        game.messageUntil = performance.now() + 4500;
+      }
+      return;
+    }
+
+    let msg = '';
+    if (unownedItems.length > 0) {
+      if (!game?.stay) return;
+      const purchaseRes = game.stay.purchaseAvatarItems(unownedItems, { shopName: activeShopTitle });
+      if (!purchaseRes.ok) {
+        renderStudioWalletAndFooter();
+        say(purchaseRes.message);
+        return;
+      }
+      sfx.playArcadeWin?.() ?? sfx.playAmenity?.();
+      msg = purchaseRes.message;
+    } else {
+      msg = `🎨 캐릭터 스타일(${formatAvatarSummaryLabel(studioDraftConfig)})이 장착되었습니다!`;
+    }
+    applyLocalAvatarConfig(studioDraftConfig, { syncNetwork: true });
+    persistStayAndAvatar();
+    closeAvatarStudio();
+    say(msg);
+    if (game?.active) {
+      game.message(msg);
+      game.messageUntil = performance.now() + 4500;
+    }
+  };
+}
+
+void initAuth();
 if ($('welcome-wing-hotel')) $('welcome-wing-hotel').onclick = () => setStartWing('hotel');
 if ($('welcome-wing-mall')) $('welcome-wing-mall').onclick = () => setStartWing('mall');
 if ($('welcome-code-input')) {
@@ -1723,7 +2904,6 @@ if ($('welcome-quick-join-btn')) {
 if ($('welcome-solo-btn')) {
   $('welcome-solo-btn').onclick = enterSoloExperience;
 }
-if ($('mp-avatar-open-btn')) $('mp-avatar-open-btn').onclick = openMpLobby;
 if ($('mp-comm-toggle-btn')) $('mp-comm-toggle-btn').onclick = () => toggleCommDrawer();
 if ($('mp-comm-close')) $('mp-comm-close').onclick = () => toggleCommDrawer(false);
 if ($('mp-rally-go-btn')) {
@@ -1781,6 +2961,7 @@ const handleLeaveSession = async () => {
       stay: game.stay.toJSON(),
       room: game.room.toJSON(),
       avatarPreset: selectedAvatarPreset,
+      avatarConfig: selectedAvatarConfig,
     });
   }
   await mpClient.leave();
@@ -1801,6 +2982,7 @@ window.liftStudio = {
     return commands;
   },
   multiplayer: mpClient,
+  auth: authClient,
   profileStore,
   controller,
   mallController,
@@ -1897,7 +3079,17 @@ function frame(now) {
           stay: game.stay.toJSON(),
           room: game.room.toJSON(),
           avatarPreset: selectedAvatarPreset,
+          avatarConfig: selectedAvatarConfig,
         });
+      } else if (currentUser) {
+        authClient
+          .updateProfile({
+            stay: game.stay.toJSON(),
+            room: game.room.toJSON(),
+            avatarPreset: selectedAvatarPreset,
+            avatarConfig: selectedAvatarConfig,
+          })
+          .catch(() => {});
       }
     }
   }

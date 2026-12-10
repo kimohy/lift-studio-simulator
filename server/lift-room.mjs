@@ -1,4 +1,5 @@
 import { Room } from '@colyseus/core';
+import { avatarConfigFromPreset, normalizeAvatarConfig } from '../src/shared/avatar-config.js';
 import { normalizeAvatarPreset } from '../src/shared/avatar-presets.js';
 import { generateNickname } from '../src/shared/nicknames.js';
 import { getEmote, getPhrase, getReportReason, getTourSpot } from '../src/shared/phrases.js';
@@ -49,6 +50,7 @@ export class LiftRoom extends Room {
     this.registry = options?.registry || roomRegistry;
     this.reportStore = options?.reportStore || reportStore;
     this.profileRepo = options?.profileRepo || null;
+    this.authRepo = options?.authRepo || null;
     this.isPrivate = Boolean(options?.private);
     this.roomCode = this.registry.register(this.roomId, {
       clients: 0,
@@ -202,16 +204,24 @@ export class LiftRoom extends Room {
   handleSetAvatar(client, msg) {
     const p = this.players.get(client.sessionId);
     if (!p) return;
-    p.avatarPreset = normalizeAvatarPreset(msg?.preset);
-    if (this.profileRepo && p.guestToken) {
-      this.profileRepo.updateAvatar(p.guestToken, p.avatarPreset);
+    const preset = normalizeAvatarPreset(msg?.preset ?? msg?.config?.preset ?? p.avatarPreset);
+    const config = msg?.config
+      ? normalizeAvatarConfig(msg.config, preset)
+      : avatarConfigFromPreset(preset);
+    p.avatarPreset = config.preset;
+    p.avatarConfig = config;
+
+    if (p.userId && this.authRepo) {
+      this.authRepo.updateProfile(p.userId, { avatarPreset: p.avatarPreset, avatarConfig: p.avatarConfig });
+    } else if (this.profileRepo && p.guestToken) {
+      this.profileRepo.updateAvatar(p.guestToken, p.avatarPreset, p.avatarConfig);
     }
     this.broadcast('playerUpdated', { player: this.serializePlayer(p) });
   }
 
   handleSaveProfile(client, msg) {
     const p = this.players.get(client.sessionId);
-    if (!p || !this.profileRepo || !p.guestToken) {
+    if (!p || (!p.userId && (!this.profileRepo || !p.guestToken))) {
       this._replyComm(client, msg?.reqId, { ok: false, error: 'profile_unavailable' });
       return;
     }
@@ -221,8 +231,21 @@ export class LiftRoom extends Room {
       return;
     }
     p.lastSaveAt = now;
+
+    if (p.userId && this.authRepo) {
+      const savedUser = this.authRepo.updateProfile(p.userId, {
+        avatarPreset: msg?.avatarPreset !== undefined ? msg.avatarPreset : p.avatarPreset,
+        avatarConfig: msg?.avatarConfig !== undefined ? msg.avatarConfig : p.avatarConfig,
+        stay: msg?.stay,
+        room: msg?.room,
+      });
+      this._replyComm(client, msg?.reqId, savedUser ? { ok: true, updatedAt: savedUser.updatedAt } : { ok: false, error: 'save_failed' });
+      return;
+    }
+
     const saved = this.profileRepo.saveProgress(p.guestToken, {
       avatarPreset: msg?.avatarPreset !== undefined ? msg.avatarPreset : p.avatarPreset,
+      avatarConfig: msg?.avatarConfig !== undefined ? msg.avatarConfig : p.avatarConfig,
       stay: msg?.stay,
       room: msg?.room,
     });
@@ -391,7 +414,9 @@ export class LiftRoom extends Room {
     return {
       sessionId: p.sessionId,
       nickname: p.nickname,
+      isMember: Boolean(p.isMember),
       avatarPreset: p.avatarPreset,
+      avatarConfig: p.avatarConfig,
       floor: p.floor,
       zone: p.zone,
       activeMallCar: p.activeMallCar,
@@ -427,14 +452,30 @@ export class LiftRoom extends Room {
         ? {
             nickname: profile.nickname,
             avatarPreset: profile.avatarPreset,
+            avatarConfig: profile.avatarConfig,
             stay: profile.stay,
             room: profile.room,
+            isMember: Boolean(player.isMember),
           }
         : null,
       player: this.serializePlayer(player),
       players: this.serializePlayers(),
       world: this.sim.snapshot(),
     };
+  }
+
+  _deduplicateNickname(baseNickname, usedNames) {
+    let nickname = baseNickname;
+    if (usedNames.has(nickname)) {
+      for (let n = 2; n <= 99; n++) {
+        const candidate = `${baseNickname}#${String(n).padStart(2, '0')}`;
+        if (!usedNames.has(candidate)) {
+          nickname = candidate;
+          break;
+        }
+      }
+    }
+    return nickname;
   }
 
   onJoin(client, options = {}) {
@@ -444,36 +485,67 @@ export class LiftRoom extends Room {
     }
 
     let profile = null;
+    let userId = null;
+    let isMember = false;
+    let guestToken = null;
     let nickname = generateNickname(usedNames);
     let avatarPreset = normalizeAvatarPreset(options?.avatarPreset);
+    let avatarConfig = options?.avatarConfig
+      ? normalizeAvatarConfig(options.avatarConfig, avatarPreset)
+      : avatarConfigFromPreset(avatarPreset);
 
-    if (this.profileRepo) {
-      profile = this.profileRepo.issueOrLoad(options?.guestToken ?? null, { avatarPreset });
+    const authUser =
+      this.authRepo && typeof options?.authToken === 'string' && options.authToken
+        ? this.authRepo.getUserBySessionToken(options.authToken)
+        : null;
+
+    if (authUser) {
+      userId = authUser.id;
+      isMember = true;
+      profile = authUser;
+      avatarPreset = authUser.avatarPreset;
+      avatarConfig = authUser.avatarConfig || avatarConfigFromPreset(avatarPreset);
+      if (options?.avatarConfig) {
+        const nextCfg = normalizeAvatarConfig(options.avatarConfig, options?.avatarPreset ?? avatarPreset);
+        profile = this.authRepo.updateProfile(authUser.id, {
+          avatarPreset: nextCfg.preset,
+          avatarConfig: nextCfg,
+        }) || profile;
+        avatarPreset = profile.avatarPreset;
+        avatarConfig = profile.avatarConfig;
+      }
+      nickname = this._deduplicateNickname(profile.nickname, usedNames);
+    } else if (this.profileRepo) {
+      profile = this.profileRepo.issueOrLoad(options?.guestToken ?? null, {
+        avatarPreset,
+        avatarConfig: options?.avatarConfig ?? null,
+      });
       if (
-        options?.avatarPreset !== undefined &&
-        Number.isInteger(Number(options.avatarPreset)) &&
-        normalizeAvatarPreset(options.avatarPreset) !== profile.avatarPreset
+        options?.avatarConfig ||
+        (options?.avatarPreset !== undefined &&
+          Number.isInteger(Number(options.avatarPreset)) &&
+          normalizeAvatarPreset(options.avatarPreset) !== profile.avatarPreset)
       ) {
-        profile = this.profileRepo.updateAvatar(profile.token, avatarPreset) || profile;
+        const nextPreset = normalizeAvatarPreset(options?.avatarPreset ?? profile.avatarPreset);
+        const nextCfg = options?.avatarConfig
+          ? normalizeAvatarConfig(options.avatarConfig, nextPreset)
+          : avatarConfigFromPreset(nextPreset);
+        profile = this.profileRepo.updateAvatar(profile.token, nextPreset, nextCfg) || profile;
       }
+      guestToken = profile.token;
       avatarPreset = profile.avatarPreset;
-      nickname = profile.nickname;
-      if (usedNames.has(nickname)) {
-        for (let n = 2; n <= 99; n++) {
-          const candidate = `${profile.nickname}#${String(n).padStart(2, '0')}`;
-          if (!usedNames.has(candidate)) {
-            nickname = candidate;
-            break;
-          }
-        }
-      }
+      avatarConfig = profile.avatarConfig || avatarConfigFromPreset(avatarPreset);
+      nickname = this._deduplicateNickname(profile.nickname, usedNames);
     }
 
     const player = {
       sessionId: client.sessionId,
-      guestToken: profile?.token ?? null,
+      userId,
+      isMember,
+      guestToken,
       nickname,
       avatarPreset,
+      avatarConfig,
       floor: 5,
       zone: 'lobby',
       activeMallCar: 'A',
@@ -518,7 +590,13 @@ export class LiftRoom extends Room {
     if (!p) return;
     p.connected = true;
     p.lastPoseAt = Date.now();
-    const profile = this.profileRepo && p.guestToken ? this.profileRepo.getByToken(p.guestToken) : null;
+    let profile = null;
+    if (p.userId && this.authRepo) {
+      const row = this.authRepo.stmtFindById.get(p.userId);
+      profile = this.authRepo.sanitizeUserForClient(row);
+    } else if (this.profileRepo && p.guestToken) {
+      profile = this.profileRepo.getByToken(p.guestToken);
+    }
     client.send('welcome', this.buildWelcomePayload(p, profile));
     this.broadcast('playerUpdated', { player: this.serializePlayer(p) }, { except: client });
   }

@@ -1,15 +1,17 @@
 import { normalizeQualityId } from './graphics-quality.js';
+import { avatarConfigFromPreset, normalizeAvatarConfig } from './shared/avatar-config.js';
 import { normalizeAvatarPreset } from './shared/avatar-presets.js';
 
 export const PROFILE_STORAGE_KEY = 'liftStudio.profile.v1';
 export const GUEST_TOKEN_KEY = 'liftStudio.guestToken.v1';
 export const AVATAR_PRESET_KEY = 'liftStudio.avatarPreset.v1';
+export const AVATAR_CONFIG_KEY = 'liftStudio.avatarConfig.v1';
 export const QUALITY_KEY = 'liftStudio.quality.v1';
 export const CAMERA_MODE_KEY = 'liftStudio.cameraMode.v1';
 
 /**
  * Safe localStorage wrapper for offline single-player stay/room persistence
- * and multiplayer guest token / avatar preset / graphics quality / camera mode storage.
+ * and multiplayer guest token / avatar preset & config / graphics quality / camera mode storage.
  */
 export class ProfileStore {
   constructor({
@@ -17,12 +19,14 @@ export class ProfileStore {
     key = PROFILE_STORAGE_KEY,
     tokenKey = GUEST_TOKEN_KEY,
     avatarKey = AVATAR_PRESET_KEY,
+    avatarConfigKey = AVATAR_CONFIG_KEY,
     qualityKey = QUALITY_KEY,
     cameraModeKey = CAMERA_MODE_KEY,
   } = {}) {
     this.key = key;
     this.tokenKey = tokenKey;
     this.avatarKey = avatarKey;
+    this.avatarConfigKey = avatarConfigKey;
     this.qualityKey = qualityKey;
     this.cameraModeKey = cameraModeKey;
     this.storage = storage ?? (typeof globalThis !== 'undefined' ? globalThis.localStorage ?? null : null);
@@ -73,6 +77,31 @@ export class ProfileStore {
     if (!this.storage) return false;
     try {
       this.storage.setItem(this.avatarKey, String(normalizeAvatarPreset(preset)));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  getAvatarConfig() {
+    const preset = this.getAvatarPreset();
+    if (!this.storage) return avatarConfigFromPreset(preset);
+    try {
+      const raw = this.storage.getItem(this.avatarConfigKey);
+      if (!raw) return avatarConfigFromPreset(preset);
+      const parsed = JSON.parse(raw);
+      return normalizeAvatarConfig(parsed, preset);
+    } catch {
+      return avatarConfigFromPreset(preset);
+    }
+  }
+
+  setAvatarConfig(config) {
+    if (!this.storage) return false;
+    try {
+      const normalized = normalizeAvatarConfig(config, this.getAvatarPreset());
+      this.storage.setItem(this.avatarConfigKey, JSON.stringify(normalized));
+      this.storage.setItem(this.avatarKey, String(normalized.preset));
       return true;
     } catch {
       return false;

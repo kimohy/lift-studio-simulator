@@ -1,3 +1,11 @@
+import {
+  DEFAULT_OWNED_ITEMS,
+  STARTING_COINS,
+  getItemKey,
+  getShopItem,
+  isItemOwned,
+} from './shared/avatar-shop.js';
+
 export const GRAND_CAFE_MENU = [
   '아이스 시그니처 바닐라빈 라떼 ☕',
   '벨기에 다크 초콜릿 크루아상 🥐',
@@ -791,6 +799,111 @@ const GACHA_PRIZES = [
   '네온 아케이드 레트로 미니콘솔 🕹️',
 ];
 
+const MAX_PURCHASE_HISTORY = 200;
+
+function makePurchaseRecord(item, shopName = '') {
+  const now = Date.now();
+  return {
+    id: `${item.key}:${now}:${Math.random().toString(36).slice(2, 8)}`,
+    itemKey: item.key,
+    category: item.category,
+    itemId: item.id,
+    label: item.label,
+    price: item.price,
+    shopName: String(shopName || '').trim().slice(0, 48),
+    purchasedAt: now,
+  };
+}
+
+export function sanitizePurchaseHistory(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  const byId = new Map();
+  for (const raw of rawList) {
+    if (!raw || typeof raw !== 'object') continue;
+    let cat = typeof raw.category === 'string' ? raw.category : '';
+    let itemId = typeof raw.itemId === 'string' ? raw.itemId : '';
+    if ((!cat || !itemId) && typeof raw.itemKey === 'string') {
+      const idx = raw.itemKey.indexOf(':');
+      if (idx > 0) {
+        cat = raw.itemKey.slice(0, idx);
+        itemId = raw.itemKey.slice(idx + 1);
+      }
+    }
+    const shopItem = getShopItem(cat, itemId);
+    if (!shopItem) continue;
+    const purchasedAt = Number.isFinite(raw.purchasedAt) && raw.purchasedAt > 0 ? Math.floor(raw.purchasedAt) : 0;
+    const id =
+      typeof raw.id === 'string' && raw.id.trim()
+        ? raw.id.trim().slice(0, 96)
+        : `${shopItem.key}:${purchasedAt}:${byId.size}`;
+    if (!byId.has(id)) {
+      byId.set(id, {
+        id,
+        itemKey: shopItem.key,
+        category: shopItem.category,
+        itemId: shopItem.id,
+        label: shopItem.label,
+        price: Number.isFinite(raw.price) && raw.price >= 0 ? Math.floor(raw.price) : shopItem.price,
+        shopName: typeof raw.shopName === 'string' ? raw.shopName.trim().slice(0, 48) : '',
+        purchasedAt,
+      });
+    }
+  }
+  return [...byId.values()]
+    .sort((a, b) => b.purchasedAt - a.purchasedAt)
+    .slice(0, MAX_PURCHASE_HISTORY);
+}
+
+export function mergeStayShopState(existingStayJson, incomingStayJson) {
+  const hasExisting = existingStayJson && typeof existingStayJson === 'object';
+  const hasIncoming = incomingStayJson && typeof incomingStayJson === 'object';
+  if (!hasExisting && !hasIncoming) return null;
+
+  if (!hasIncoming) {
+    const m = new HotelStay();
+    m.loadJSON(existingStayJson);
+    return m.toJSON();
+  }
+
+  const incModel = new HotelStay();
+  incModel.loadJSON(incomingStayJson);
+  if (!hasExisting) {
+    return incModel.toJSON();
+  }
+
+  const exModel = new HotelStay();
+  exModel.loadJSON(existingStayJson);
+
+  const incIsEmptyStarter =
+    incModel.points === 0 &&
+    !incModel.keycard &&
+    incModel.purchaseHistory.length === 0 &&
+    incModel.ownedAvatarItems.size <= DEFAULT_OWNED_ITEMS.length;
+  const exHasProgress =
+    exModel.points > 0 ||
+    Boolean(exModel.keycard) ||
+    exModel.purchaseHistory.length > 0 ||
+    exModel.ownedAvatarItems.size > DEFAULT_OWNED_ITEMS.length;
+
+  const baseModel = incIsEmptyStarter && exHasProgress ? exModel : incModel;
+  const mergedHistory = sanitizePurchaseHistory([...exModel.purchaseHistory, ...incModel.purchaseHistory]);
+  const mergedOwned = new Set([...exModel.ownedAvatarItems, ...incModel.ownedAvatarItems]);
+  for (const rec of mergedHistory) {
+    mergedOwned.add(rec.itemKey);
+  }
+
+  const exHadUnsyncedPurchases = exModel.purchaseHistory.some(
+    (r) => !incModel.purchaseHistory.some((ir) => ir.id === r.id)
+  );
+  if (baseModel === incModel && exHadUnsyncedPurchases) {
+    baseModel.coins = Math.min(incModel.coins, exModel.coins);
+  }
+
+  baseModel.ownedAvatarItems = mergedOwned;
+  baseModel.purchaseHistory = mergedHistory;
+  return baseModel.toJSON();
+}
+
 export class HotelStay {
   constructor() {
     this.reset();
@@ -802,7 +915,10 @@ export class HotelStay {
     this.lastCafeItem = null;
     this.completed = new Set();
     this.points = 0;
+    this.coins = STARTING_COINS;
     this.energy = 85;
+    this.ownedAvatarItems = new Set(DEFAULT_OWNED_ITEMS);
+    this.purchaseHistory = [];
     this.completedQuests = new Set();
     this.pendingQuestNotifications = [];
     this.roomActionsUsed = new Set();
@@ -846,13 +962,118 @@ export class HotelStay {
       this.rewardedActions.add(actionKey);
     }
     const prevTier = this.vipTier;
-    this.points = Math.max(0, this.points + Math.max(0, Number(amount) || 0));
+    const gain = Math.max(0, Number(amount) || 0);
+    this.points = Math.max(0, this.points + gain);
+    this.coins = Math.max(0, this.coins + gain);
     const newTier = this.vipTier;
     return {
-      added: amount,
+      added: gain,
       points: this.points,
+      coins: this.coins,
       tier: newTier,
       leveledUp: newTier.id !== prevTier.id,
+    };
+  }
+
+  hasAvatarItem(category, id) {
+    return isItemOwned(this.ownedAvatarItems, category, id);
+  }
+
+  purchaseAvatarItem(category, id, { shopName = '' } = {}) {
+    const item = getShopItem(category, id);
+    if (!item) {
+      return { ok: false, invalidItem: true, coins: this.coins, message: '⚠️ 존재하지 않는 상점 아이템입니다.' };
+    }
+    if (this.hasAvatarItem(category, id)) {
+      return {
+        ok: true,
+        alreadyOwned: true,
+        item,
+        price: 0,
+        coins: this.coins,
+        message: `✅ [${item.label}] 아이템은 이미 보유 중입니다.`,
+      };
+    }
+    if (this.coins < item.price) {
+      const needed = item.price - this.coins;
+      return {
+        ok: false,
+        insufficientCoins: true,
+        item,
+        price: item.price,
+        coins: this.coins,
+        needed,
+        message: `🪙 코인이 부족합니다! [${item.label}] 구매에 ${needed} 코인이 더 필요합니다.`,
+      };
+    }
+    this.coins -= item.price;
+    this.ownedAvatarItems.add(item.key);
+    const record = makePurchaseRecord(item, shopName);
+    this.purchaseHistory = [record, ...this.purchaseHistory].slice(0, MAX_PURCHASE_HISTORY);
+    return {
+      ok: true,
+      purchased: true,
+      item,
+      record,
+      price: item.price,
+      coins: this.coins,
+      message: `🛍️ [${item.label}] 구매 완료! (-${item.price} 코인 · 잔액 ${this.coins}🪙)`,
+    };
+  }
+
+  purchaseAvatarItems(items = [], { shopName = '' } = {}) {
+    const unique = [];
+    const seen = new Set();
+    let totalCost = 0;
+
+    for (const raw of Array.isArray(items) ? items : []) {
+      const item = getShopItem(raw?.category, raw?.id);
+      if (!item || seen.has(item.key) || this.hasAvatarItem(item.category, item.id)) continue;
+      seen.add(item.key);
+      unique.push(item);
+      totalCost += item.price;
+    }
+
+    if (unique.length === 0) {
+      return {
+        ok: true,
+        alreadyOwned: true,
+        purchased: [],
+        records: [],
+        totalCost: 0,
+        coins: this.coins,
+        message: '✅ 선택한 아이템이 모두 이미 보유 중입니다.',
+      };
+    }
+
+    if (this.coins < totalCost) {
+      const needed = totalCost - this.coins;
+      return {
+        ok: false,
+        insufficientCoins: true,
+        items: unique,
+        totalCost,
+        coins: this.coins,
+        needed,
+        message: `🪙 코인이 부족합니다! (총 ${totalCost}🪙 필요 · ${needed}🪙 부족)`,
+      };
+    }
+
+    this.coins -= totalCost;
+    const records = [];
+    for (const item of unique) {
+      this.ownedAvatarItems.add(item.key);
+      records.push(makePurchaseRecord(item, shopName));
+    }
+    this.purchaseHistory = [...records, ...this.purchaseHistory].slice(0, MAX_PURCHASE_HISTORY);
+
+    return {
+      ok: true,
+      purchased: unique,
+      records,
+      totalCost,
+      coins: this.coins,
+      message: `🛍️ ${unique.length}개 아이템 구매 및 장착 완료! (-${totalCost}🪙 · 잔액 ${this.coins}🪙)`,
     };
   }
 
@@ -1327,7 +1548,10 @@ export class HotelStay {
       lastCafeItem: this.lastCafeItem ? { ...this.lastCafeItem } : null,
       completed: [...this.completed],
       points: this.points,
+      coins: this.coins,
       energy: this.energy,
+      ownedAvatarItems: [...this.ownedAvatarItems],
+      purchaseHistory: this.purchaseHistory.map((r) => ({ ...r })),
       completedQuests: [...this.completedQuests],
       roomActionsUsed: [...this.roomActionsUsed],
       rooftopActionsUsed: [...this.rooftopActionsUsed],
@@ -1366,7 +1590,32 @@ export class HotelStay {
       Array.isArray(arr) ? new Set(arr.filter((v) => typeof v === 'string' || Number.isInteger(v))) : null;
     this.completed = setStr(data.completed) ?? this.completed;
     if (Number.isFinite(data.points) && data.points >= 0) this.points = data.points;
+    if (Number.isFinite(data.coins) && data.coins >= 0) {
+      this.coins = Math.floor(data.coins);
+    } else {
+      this.coins = STARTING_COINS + this.points;
+    }
     if (Number.isFinite(data.energy)) this.energy = Math.max(20, Math.min(100, data.energy));
+    if (Array.isArray(data.ownedAvatarItems)) {
+      const validOwned = new Set(DEFAULT_OWNED_ITEMS);
+      for (const rawKey of data.ownedAvatarItems) {
+        if (typeof rawKey !== 'string') continue;
+        const idx = rawKey.indexOf(':');
+        if (idx <= 0) continue;
+        const cat = rawKey.slice(0, idx);
+        const id = rawKey.slice(idx + 1);
+        if (getShopItem(cat, id)) {
+          validOwned.add(getItemKey(cat, id));
+        }
+      }
+      this.ownedAvatarItems = validOwned;
+    }
+    if (Array.isArray(data.purchaseHistory)) {
+      this.purchaseHistory = sanitizePurchaseHistory(data.purchaseHistory);
+      for (const rec of this.purchaseHistory) {
+        this.ownedAvatarItems.add(rec.itemKey);
+      }
+    }
     this.completedQuests = setStr(data.completedQuests) ?? this.completedQuests;
     this.roomActionsUsed = setStr(data.roomActionsUsed) ?? this.roomActionsUsed;
     this.rooftopActionsUsed = setStr(data.rooftopActionsUsed) ?? this.rooftopActionsUsed;

@@ -160,6 +160,8 @@ export function createSimulatorServer() {
 }
 
 async function startCli() {
+  const { loadLocalEnv } = await import('./server/env.mjs');
+  loadLocalEnv();
   const port = Number(process.env.PORT) || 4173;
   const host = process.env.HOST || '0.0.0.0';
   const { createMultiplayerServer } = await import('./server/index.mjs');

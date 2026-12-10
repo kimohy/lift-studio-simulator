@@ -638,7 +638,14 @@ export class MallScene {
     this.sign(shop, `Store_sign_${brandEn}`, [brandEn, brandKo], [0, 4.55, d / 2 + 0.14], [Math.min(w - 0.5, 5.2), 1.05], 0);
 
     // Walk-in Checkout Counter & Custom Branded 3D Merchandise / Showcase Displays
-    const interactiveInfo = { action, floorIndex: f, label: `${brandKo} · ${brandEn}` };
+    const interactiveInfo = {
+      action,
+      floorIndex: f,
+      label: `${brandKo} · ${brandEn}`,
+      shopTheme: spec.theme || 'luxury',
+      brandKo,
+      brandEn,
+    };
     const counter = this.box(shop, 'Store_counter', [Math.min(w - 2.4, 3.2), 1.02, 0.85], [0, 0.51, -d / 2 + 1.0], accentMat, null, interactiveInfo);
     counter.userData.storeName = brandKo;
     this.box(shop, 'Store_counter_top', [Math.min(w - 2.3, 3.3), 0.07, 0.94], [0, 1.06, -d / 2 + 1.0], this.m.terrazzo);

@@ -6,21 +6,29 @@ import {
   disposeObjectMaterials,
   wrapAngle,
 } from './remote-players-view.js';
-import { getAvatarPreset, normalizeAvatarPreset } from './shared/avatar-presets.js';
+import {
+  avatarConfigFromPreset,
+  avatarConfigToBuildOptions,
+  normalizeAvatarConfig,
+  serializeAvatarConfigKey,
+} from './shared/avatar-config.js';
+import { normalizeAvatarPreset } from './shared/avatar-presets.js';
 import { getEmote } from './shared/phrases.js';
 
 /**
  * Renders the local player's 3D character avatar in 3rd-person view,
- * including walk/swim motion, selected avatar preset, speech bubbles, and emotes.
+ * including walk/swim motion, customized avatar appearance, speech bubbles, and emotes.
  */
 export class LocalPlayerView {
-  constructor(scene, { preset = 0 } = {}) {
+  constructor(scene, { preset = 0, avatarConfig = null } = {}) {
     this.root = new THREE.Group();
     this.root.name = 'Local_Player';
     this.root.userData.dynamic = true;
     scene.add(this.root);
 
     this.avatarPreset = -1;
+    this.avatarConfig = null;
+    this.avatarConfigKey = '';
     this.rig = null;
     this.visualYaw = 0;
     this.walkPhase = 0;
@@ -30,7 +38,11 @@ export class LocalPlayerView {
     this.bubbleUntil = 0;
     this.emote = null;
 
-    this.setAvatarPreset(preset);
+    if (avatarConfig) {
+      this.setAvatarConfig(avatarConfig);
+    } else {
+      this.setAvatarPreset(preset);
+    }
   }
 
   _disposeRig() {
@@ -53,25 +65,19 @@ export class LocalPlayerView {
     this.rig = null;
   }
 
-  setAvatarPreset(presetIdx) {
-    const idx = normalizeAvatarPreset(presetIdx);
-    if (idx === this.avatarPreset && this.rig) return this.avatarPreset;
+  setAvatarConfig(config, fallbackPreset = 0) {
+    const normalized = normalizeAvatarConfig(config, fallbackPreset);
+    const nextKey = serializeAvatarConfigKey(normalized);
+    if (nextKey === this.avatarConfigKey && this.rig) {
+      return this.avatarConfig;
+    }
 
     const existingPos = this.rig?.root?.position?.clone() || null;
     this._disposeRig();
 
-    const preset = getAvatarPreset(idx);
     const rig = buildStylizedHuman({
       name: 'LocalPlayer_Avatar',
-      coatColor: preset.coatColor,
-      trouserColor: preset.trouserColor,
-      skinColor: preset.skinColor,
-      hairColor: preset.hairColor,
-      accentColor: preset.accentColor,
-      longHair: preset.longHair,
-      hat: preset.hat,
-      prop: preset.prop,
-      bagColor: preset.bagColor ?? null,
+      ...avatarConfigToBuildOptions(normalized),
       facingDir: -1,
     });
     if (existingPos) {
@@ -83,8 +89,16 @@ export class LocalPlayerView {
     }
     this.root.add(rig.root);
     this.rig = rig;
-    this.avatarPreset = idx;
-    return idx;
+    this.avatarPreset = normalized.preset;
+    this.avatarConfig = normalized;
+    this.avatarConfigKey = nextKey;
+    return this.avatarConfig;
+  }
+
+  setAvatarPreset(presetIdx) {
+    const idx = normalizeAvatarPreset(presetIdx);
+    this.setAvatarConfig(avatarConfigFromPreset(idx), idx);
+    return this.avatarPreset;
   }
 
   clearBubble() {

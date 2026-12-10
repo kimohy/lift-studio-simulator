@@ -11,8 +11,22 @@ spec:
       containers:
         - name: lift-studio
           imagePullPolicy: Always
+          env:
+            - name: PUBLIC_BASE_URL
+              value: "https://meta.kimohy.kr"
+            - name: GOOGLE_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: lift-studio-oauth
+                  key: GOOGLE_CLIENT_ID
+                  optional: true
+            - name: GOOGLE_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: lift-studio-oauth
+                  key: GOOGLE_CLIENT_SECRET
+                  optional: true
           # 운영자 대시보드(/admin) 외부 접근 시 ADMIN_TOKEN Secret을 생성한 뒤 아래 주석을 해제하세요.
-          # env:
           #   - name: ADMIN_TOKEN
           #     valueFrom:
           #       secretKeyRef:

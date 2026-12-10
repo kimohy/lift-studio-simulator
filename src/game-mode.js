@@ -2645,7 +2645,7 @@ export class GameMode {
     }`;
 
     if ($('vip-tier-badge')) {
-      $('vip-tier-badge').textContent = `${this.stay.vipTier.badge} · ${this.stay.points} PTS · ⚡${this.stay.energy}%`;
+      $('vip-tier-badge').textContent = `${this.stay.vipTier.badge} · ${this.stay.points} PTS · 🪙 ${this.stay.coins} · ⚡${this.stay.energy}%`;
     }
     if ($('vip-quest-tracker')) {
       const qs = this.stay.getQuestStatus?.();

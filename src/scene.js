@@ -830,13 +830,22 @@ export class LiftScene {
     if (this.game?.npcs) this.npcView = new NPCView(this.scene, this.game.npcs, this.pickables);
     if (this.game?.robot) this.robotView = new ServiceRobotView(this.scene, this.game.robot, this.pickables);
     this.remotePlayersView = new RemotePlayersView(this.scene);
-    this.localPlayerView = new LocalPlayerView(this.scene, { preset: this._initialLocalAvatarPreset ?? 0 });
+    this.localPlayerView = new LocalPlayerView(this.scene, {
+      preset: this._initialLocalAvatarPreset ?? 0,
+      avatarConfig: this._initialLocalAvatarConfig ?? null,
+    });
     this.automaticDoors = new AutomaticDoorSystem(this.scene, this.sfx, this.pickables);
   }
 
   setLocalAvatarPreset(preset) {
     this._initialLocalAvatarPreset = preset;
     return this.localPlayerView?.setAvatarPreset?.(preset) ?? preset;
+  }
+
+  setLocalAvatarConfig(config) {
+    this._initialLocalAvatarConfig = config;
+    if (config?.preset !== undefined) this._initialLocalAvatarPreset = config.preset;
+    return this.localPlayerView?.setAvatarConfig?.(config) ?? config;
   }
 
   showLocalBubble(opts) {

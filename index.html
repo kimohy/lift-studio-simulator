@@ -42,6 +42,8 @@
       </div>
     </div>
     <div class="top-actions">
+      <button id="avatar-studio-btn" type="button" class="quiet studio-trigger-btn" aria-haspopup="dialog" title="코인으로 의상·신발·악세서리 구매 및 장착">🛍️ 상점 · 꾸미기</button>
+      <button id="auth-toggle-btn" type="button" class="quiet auth-trigger-btn" aria-haspopup="dialog" title="회원 로그인 및 Google 계정 연동">👤 로그인</button>
       <button id="mp-toggle-btn" type="button" class="quiet mp-toggle-btn" aria-haspopup="dialog" title="최대 10명 격리 멀티세션 로비 열기">🌐 멀티세션</button>
       <button id="topbar-settings-btn" type="button" class="quiet settings-trigger-btn" aria-expanded="false" aria-controls="settings-panel" title="체험 설정 열기/닫기">⚙️ 설정</button>
     </div>
@@ -94,7 +96,17 @@
               <button id="welcome-create-room-btn" type="button" class="welcome-secondary-btn welcome-full-btn">🔒 새 세션 만들기 (초대 코드 · 공유 링크)</button>
               <div class="welcome-avatar-row">
                 <span>내 아바타: <strong id="welcome-avatar-label">네이비 수트</strong></span>
-                <button id="welcome-mp-btn" type="button" class="welcome-mp-mini-btn">🎨 아바타 · 방 설정</button>
+                <div class="welcome-mini-actions">
+                  <button id="welcome-avatar-customize-btn" type="button" class="welcome-mp-mini-btn">🎨 캐릭터 꾸미기</button>
+                  <button id="welcome-mp-btn" type="button" class="welcome-mp-mini-btn">🌐 방 설정</button>
+                </div>
+              </div>
+              <div class="welcome-auth-row">
+                <span id="welcome-auth-status" class="welcome-auth-status">게스트 모드 · 로그인 시 캐릭터·진행도 영구 보관</span>
+                <div class="welcome-mini-actions">
+                  <button id="welcome-google-btn" type="button" class="welcome-google-mini-btn">G Google 로그인</button>
+                  <button id="welcome-auth-btn" type="button" class="welcome-mp-mini-btn">👤 로그인 · 가입</button>
+                </div>
               </div>
             </div>
 
@@ -115,7 +127,7 @@
             </div>
             <div class="loc-meta">
               <small id="game-lift-state">엘리베이터 1층 · 대기</small>
-              <small id="vip-tier-badge" class="vip-tier-badge">✨ CLASSIC · 0 PTS · ⚡85%</small>
+              <small id="vip-tier-badge" class="vip-tier-badge">✨ CLASSIC · 0 PTS · 🪙 300 · ⚡85%</small>
             </div>
             <button id="vip-quest-tracker" type="button" class="vip-quest-tracker" title="클릭하여 투어 가이드 및 미션 열기">🎯 미션 (0/6): 웰컴 투 그랜드 호텔</button>
             <div id="mp-status-pill" class="mp-status-pill" hidden>
@@ -366,7 +378,10 @@
     <div class="mp-section">
       <div class="mp-section-head">
         <strong>아바타 프리셋 선택 (12종)</strong>
-        <small id="mp-selected-avatar-label">네이비 수트</small>
+        <div class="mp-avatar-head-actions">
+          <small id="mp-selected-avatar-label">네이비 수트</small>
+          <button id="mp-open-studio-btn" type="button" class="mp-mini-btn">🎨 상세 꾸미기</button>
+        </div>
       </div>
       <div id="mp-avatar-grid" class="mp-avatar-grid" role="radiogroup" aria-label="아바타 프리셋"></div>
     </div>
@@ -397,6 +412,134 @@
     <div id="mp-dialog-status" class="mp-dialog-status" role="status" aria-live="polite" hidden></div>
   </dialog>
 
-  <script type="module" src="./app.js?v=2.5.0"></script>
+  <dialog id="auth-dialog" class="auth-dialog" aria-labelledby="auth-dialog-title">
+    <div class="auth-dialog-header">
+      <div>
+        <span class="eyebrow">GRAND HOTEL MEMBERSHIP</span>
+        <h2 id="auth-dialog-title">회원 로그인 · 회원가입</h2>
+        <p id="auth-dialog-subtitle" class="auth-subtitle">계정에 로그인하면 나만의 커스텀 캐릭터와 VIP 호텔 진행도가 영구 보관됩니다.</p>
+      </div>
+      <button id="auth-dialog-close" type="button" class="quiet" aria-label="로그인 창 닫기">닫기</button>
+    </div>
+
+    <div id="auth-logged-out-view" class="auth-body">
+      <button id="auth-google-btn" type="button" class="auth-google-btn">
+        <span class="google-g-badge" aria-hidden="true">G</span>
+        <span>Google 계정으로 간편 시작하기</span>
+      </button>
+      <p id="auth-google-note" class="auth-google-note" hidden></p>
+
+      <div class="auth-divider"><span>또는 이메일로 계속하기</span></div>
+
+      <div class="auth-tabs" role="tablist" aria-label="인증 방식">
+        <button id="auth-tab-login" type="button" class="auth-tab active" role="tab" aria-selected="true">로그인</button>
+        <button id="auth-tab-signup" type="button" class="auth-tab" role="tab" aria-selected="false">회원가입</button>
+      </div>
+
+      <form id="auth-form" class="auth-form" novalidate>
+        <label id="auth-nickname-field" class="auth-field" hidden>
+          <span>닉네임 (2~16자)</span>
+          <input id="auth-signup-nickname" type="text" maxlength="16" autocomplete="nickname" placeholder="예: 스카이라운지">
+        </label>
+        <label class="auth-field">
+          <span>이메일</span>
+          <input id="auth-email-input" type="email" required autocomplete="email" placeholder="guest@example.com">
+        </label>
+        <label class="auth-field">
+          <span>비밀번호 (8자 이상)</span>
+          <input id="auth-password-input" type="password" required minlength="8" autocomplete="current-password" placeholder="••••••••">
+        </label>
+        <button id="auth-submit-btn" type="submit" class="auth-submit-btn">로그인</button>
+      </form>
+    </div>
+
+    <div id="auth-logged-in-view" class="auth-body" hidden>
+      <div class="auth-account-card">
+        <div id="auth-account-avatar" class="auth-account-avatar">G</div>
+        <div class="auth-account-meta">
+          <div class="auth-account-name-row">
+            <strong id="auth-account-nickname">회원</strong>
+            <span id="auth-google-badge" class="auth-google-badge" hidden>Google 연동됨</span>
+          </div>
+          <small id="auth-account-email">user@example.com</small>
+        </div>
+      </div>
+
+      <form id="auth-profile-form" class="auth-profile-form">
+        <label class="auth-field">
+          <span>표시 닉네임 변경</span>
+          <div class="auth-inline-input">
+            <input id="auth-profile-nickname" type="text" maxlength="16" minlength="2" required>
+            <button type="submit" class="mp-secondary-btn">저장</button>
+          </div>
+        </label>
+      </form>
+
+      <div class="auth-member-actions">
+        <button id="auth-open-studio-btn" type="button" class="auth-submit-btn">🎨 내 캐릭터 꾸미기</button>
+        <button id="auth-logout-btn" type="button" class="mp-danger-btn">🚪 로그아웃</button>
+      </div>
+    </div>
+
+    <div id="auth-dialog-status" class="mp-dialog-status" role="status" aria-live="polite" hidden></div>
+  </dialog>
+
+  <dialog id="avatar-studio-dialog" class="avatar-studio-dialog" aria-labelledby="avatar-studio-title">
+    <div class="studio-header">
+      <div>
+        <span class="eyebrow">ROBLOX STYLE SHOP & WARDROBE</span>
+        <h2 id="avatar-studio-title">🛍️ 캐릭터 스타일 상점 & 옷장</h2>
+      </div>
+      <div class="studio-header-right">
+        <div class="studio-wallet-group" aria-live="polite">
+          <span id="studio-wallet-badge" class="studio-wallet-badge">🪙 300 코인</span>
+          <small id="studio-owned-count" class="studio-owned-count">보유 0/0</small>
+        </div>
+        <button id="avatar-studio-close" type="button" class="quiet" aria-label="캐릭터 상점 닫기">닫기</button>
+      </div>
+    </div>
+
+    <div class="studio-layout">
+      <div class="studio-preview-pane">
+        <div class="studio-canvas-wrap">
+          <canvas id="avatar-preview-canvas" width="320" height="400" aria-label="3D 캐릭터 미리보기"></canvas>
+          <span class="studio-drag-hint">드래그하여 360° 회전</span>
+        </div>
+        <div class="studio-preview-controls">
+          <button id="studio-cam-full" type="button" class="studio-cam-btn active">🧍 전신 보기</button>
+          <button id="studio-cam-face" type="button" class="studio-cam-btn">😊 얼굴 확대</button>
+        </div>
+        <div class="studio-preview-controls">
+          <button id="studio-random-btn" type="button" class="mp-secondary-btn">🎲 랜덤 스타일</button>
+          <button id="studio-reset-btn" type="button" class="mp-secondary-btn">↺ 기본 초기화</button>
+        </div>
+      </div>
+
+      <div class="studio-editor-pane">
+        <div id="studio-tabs" class="studio-tabs" role="tablist" aria-label="상점 및 꾸미기 카테고리">
+          <button type="button" class="studio-tab" data-studio-tab="shop" role="tab" aria-selected="false">🛍️ 상점</button>
+          <button type="button" class="studio-tab active" data-studio-tab="preset" role="tab" aria-selected="true">✨ 프리셋</button>
+          <button type="button" class="studio-tab" data-studio-tab="face" role="tab" aria-selected="false">😊 얼굴</button>
+          <button type="button" class="studio-tab" data-studio-tab="hair" role="tab" aria-selected="false">💇 헤어</button>
+          <button type="button" class="studio-tab" data-studio-tab="outfit" role="tab" aria-selected="false">👔 의상</button>
+          <button type="button" class="studio-tab" data-studio-tab="shoes" role="tab" aria-selected="false">👟 신발</button>
+          <button type="button" class="studio-tab" data-studio-tab="accessories" role="tab" aria-selected="false">🎩 모자·소품</button>
+        </div>
+        <div id="studio-controls" class="studio-controls"></div>
+      </div>
+    </div>
+
+    <div id="studio-cart-bar" class="studio-cart-bar" hidden></div>
+
+    <div class="studio-footer">
+      <small id="studio-save-hint" class="studio-save-hint">보유 중인 아이템은 바로 장착할 수 있고, 미보유 아이템은 입어본 뒤 구매할 수 있습니다.</small>
+      <div class="studio-footer-actions">
+        <button id="studio-cancel-btn" type="button" class="mp-secondary-btn">취소</button>
+        <button id="studio-apply-btn" type="button" class="auth-submit-btn">✨ 저장 및 장착</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script type="module" src="./app.js?v=2.6.0"></script>
 </body>
 </html>

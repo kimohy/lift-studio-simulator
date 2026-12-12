@@ -55,6 +55,20 @@ kubectl -n lift-studio port-forward svc/lift-studio 4173:80
 - `GET /health` → `200 OK`, `{"ok": true, "status": "ok", "db": "ok", "rooms": 0, "clients": 0, ...}`
 - `GET /ready` → `200 OK`, `{"ok": true, "ready": true, "db": "ok"}`
 
+## 3-1. Argo CD GitOps 자동 롤아웃 (`vm2-k8s` 연동)
+
+`main` 브랜치에 푸시되면 [.github/workflows/docker-ghcr.yml](../.github/workflows/docker-ghcr.yml)이 `sha-<7자리>` 불변 태그로 이미지를 GHCR에 푸시한 뒤, `update-gitops` 잡이 `kimohy/vm2-k8s` 저장소의 이미지 태그(`newTag:` 또는 `image:`)를 자동으로 갱신·커밋합니다. Argo CD가 이를 감지해 클러스터를 자동 롤아웃합니다.
+
+1. **GitHub Secret 등록** (`lift-studio-simulator` 레포 Settings → Secrets and variables → Actions):
+   - `VM2_K8S_PAT`: `kimohy/vm2-k8s` 저장소에 `Contents: Read and write` 권한이 있는 Fine-grained Personal Access Token
+   - *(Secret이 미설정된 경우 CI가 실패하지 않고 안내 메시지 후 `update-gitops` 잡만 건너뜁니다.)*
+2. **선택적 GitHub Variables** (기본값과 다를 경우만 설정):
+   - `VM2_K8S_REPO`: 대상 GitOps 저장소 (기본값: `kimohy/vm2-k8s`)
+   - `VM2_K8S_BRANCH`: 대상 브랜치 (기본값: `main`)
+   - `VM2_K8S_MANIFEST_PATH`: 특정 파일만 갱신할 경우 상대 경로 지정 (미설정 시 `ghcr.io/kimohy/lift-studio-simulator`를 포함한 `.yaml`/`.yml` 자동 탐색)
+3. **Argo CD Application 확인**:
+   - `spec.syncPolicy.automated` (`prune` / `selfHeal` 권장)가 활성화되어 있어야 태그 변경 시 즉시 자동 롤아웃됩니다.
+
 ## 4. SQLite 데이터 백업 및 주의사항
 
 - `deployment.yaml`은 **SQLite(`ReadWriteOnce` PVC)** 및 **Colyseus 인메모리 방/초대 코드** 무결성을 위해 `replicas: 1`과 `strategy.type: Recreate`로 설정되어 있습니다.

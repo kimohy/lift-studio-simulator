@@ -34,12 +34,20 @@ jobs:
   build-and-push:
     needs: test
     runs-on: ubuntu-latest
+    outputs:
+      image_tag: ${{ steps.sha_tag.outputs.tag }}
     permissions:
       contents: read
       packages: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Resolve immutable SHA tag
+        id: sha_tag
+        run: |
+          SHORT_SHA=$(git rev-parse --short=7 HEAD)
+          echo "tag=sha-${SHORT_SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
@@ -62,7 +70,7 @@ jobs:
           images: ghcr.io/${{ github.repository_owner }}/lift-studio-simulator
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
-            type=sha,prefix=sha-
+            type=raw,value=${{ steps.sha_tag.outputs.tag }}
             type=semver,pattern={{version}}
 
       - name: Build and push image
@@ -75,3 +83,111 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  update-gitops:
+    needs: build-and-push
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check VM2_K8S_PAT secret
+        id: check_pat
+        env:
+          HAS_PAT: ${{ secrets.VM2_K8S_PAT != '' }}
+        run: |
+          if [ "$HAS_PAT" != "true" ]; then
+            echo "::notice::Secret VM2_K8S_PAT is not set; skipping automatic vm2-k8s GitOps tag update."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout GitOps repo
+        if: steps.check_pat.outputs.skip != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.VM2_K8S_REPO || 'kimohy/vm2-k8s' }}
+          ref: ${{ vars.VM2_K8S_BRANCH || 'main' }}
+          token: ${{ secrets.VM2_K8S_PAT }}
+          path: vm2-k8s
+
+      - name: Setup Node.js 22
+        if: steps.check_pat.outputs.skip != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Update lift-studio image tag in vm2-k8s
+        if: steps.check_pat.outputs.skip != 'true'
+        env:
+          NEW_TAG: ${{ needs.build-and-push.outputs.image_tag }}
+          MANIFEST_PATH: ${{ vars.VM2_K8S_MANIFEST_PATH }}
+          IMAGE_REPO: ghcr.io/kimohy/lift-studio-simulator
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const root = path.resolve("vm2-k8s");
+            const newTag = process.env.NEW_TAG;
+            const imageRepo = process.env.IMAGE_REPO;
+            const explicitPath = (process.env.MANIFEST_PATH || "").trim();
+
+            function collectYaml(dir, out = []) {
+              for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+                if (ent.name === ".git" || ent.name === "node_modules") continue;
+                const full = path.join(dir, ent.name);
+                if (ent.isDirectory()) collectYaml(full, out);
+                else if (/\.ya?ml$/i.test(ent.name)) out.push(full);
+              }
+              return out;
+            }
+
+            const targets = explicitPath ? [path.join(root, explicitPath)] : collectYaml(root);
+            const escRepo = imageRepo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            const kustomizeRe = new RegExp(`(name:\\s*["\x27]?${escRepo}["\x27]?(?:[ \\t]*\\r?\\n[ \\t]+newName:[^\\r\\n]*)?[ \\t]*\\r?\\n[ \\t]+newTag:\\s*["\x27]?)([^\\s"\x27#]+)(["\x27]?)`, "g");
+            const imageRe = new RegExp(`(image:\\s*["\x27]?${escRepo}):([^\\s"\x27#]+)(["\x27]?)`, "g");
+
+            let matched = 0;
+            let changed = 0;
+            for (const file of targets) {
+              if (!fs.existsSync(file)) throw new Error(`Manifest file not found: ${file}`);
+              const orig = fs.readFileSync(file, "utf8");
+              if (!orig.includes(imageRepo)) continue;
+              let fileMatched = false;
+              let next = orig.replace(kustomizeRe, (_, p1, _oldTag, p3) => {
+                fileMatched = true;
+                return `${p1}${newTag}${p3}`;
+              });
+              next = next.replace(imageRe, (_, p1, _oldTag, p3) => {
+                fileMatched = true;
+                return `${p1}:${newTag}${p3}`;
+              });
+              if (fileMatched) matched++;
+              if (next !== orig) {
+                fs.writeFileSync(file, next, "utf8");
+                changed++;
+                console.log(`Updated ${path.relative(root, file)} -> ${newTag}`);
+              }
+            }
+            if (matched === 0) {
+              throw new Error(`No Kustomize newTag or Deployment image entries matched ${imageRepo}`);
+            }
+            console.log(`Done: matched=${matched}, changed=${changed}`);
+          '
+
+      - name: Commit and push GitOps tag update
+        if: steps.check_pat.outputs.skip != 'true'
+        working-directory: vm2-k8s
+        env:
+          NEW_TAG: ${{ needs.build-and-push.outputs.image_tag }}
+          TARGET_BRANCH: ${{ vars.VM2_K8S_BRANCH || 'main' }}
+        run: |
+          if git diff --quiet; then
+            echo "No manifest changes to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "chore(lift-studio): bump image tag to ${NEW_TAG}"
+          git pull --rebase origin "${TARGET_BRANCH}" || true
+          git push origin "HEAD:${TARGET_BRANCH}"

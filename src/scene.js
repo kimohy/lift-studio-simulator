@@ -37,13 +37,13 @@ export const TIME_OF_DAY_MODES = [
     sky: 0x9ab0be,
     hemiSky: 0xd2e0eb,
     hemiGround: 0x2a3136,
-    hemiIntensity: 0.78,
+    hemiIntensity: 0.50,
     keyColor: 0xffe6c2,
-    keyIntensity: 1.05,
+    keyIntensity: 0.72,
     fillColor: 0x9ec0de,
-    fillIntensity: 0.45,
-    exposure: 0.82,
-    bloomStrength: 0.08,
+    fillIntensity: 0.28,
+    exposure: 0.66,
+    bloomStrength: 0.05,
   },
   {
     id: 'sunset',
@@ -51,13 +51,13 @@ export const TIME_OF_DAY_MODES = [
     sky: 0xc27e63,
     hemiSky: 0xf0be95,
     hemiGround: 0x322527,
-    hemiIntensity: 0.72,
+    hemiIntensity: 0.46,
     keyColor: 0xff934f,
-    keyIntensity: 0.95,
+    keyIntensity: 0.65,
     fillColor: 0xc48da9,
-    fillIntensity: 0.42,
-    exposure: 0.8,
-    bloomStrength: 0.12,
+    fillIntensity: 0.26,
+    exposure: 0.64,
+    bloomStrength: 0.08,
   },
   {
     id: 'night',
@@ -65,13 +65,13 @@ export const TIME_OF_DAY_MODES = [
     sky: 0x0d1824,
     hemiSky: 0x4f729c,
     hemiGround: 0x161f29,
-    hemiIntensity: 0.52,
+    hemiIntensity: 0.36,
     keyColor: 0x82b0ff,
-    keyIntensity: 0.48,
+    keyIntensity: 0.34,
     fillColor: 0x416788,
-    fillIntensity: 0.35,
-    exposure: 0.78,
-    bloomStrength: 0.16,
+    fillIntensity: 0.22,
+    exposure: 0.62,
+    bloomStrength: 0.10,
   },
 ];
 
@@ -145,7 +145,7 @@ export class LiftScene {
       Math.min(typeof devicePixelRatio !== 'undefined' ? devicePixelRatio : 1, this.qualityPreset.maxPixelRatio)
     );
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.82;
+    this.renderer.toneMappingExposure = TIME_OF_DAY_MODES[0].exposure;
     this.renderer.setClearColor(0x111b23, 0);
     this.renderer.shadowMap.enabled = false;
 
@@ -163,14 +163,18 @@ export class LiftScene {
     pmrem.dispose();
     this.scene.environmentIntensity = this.qualityPreset.environmentIntensity;
 
-    this.hemiLight = new THREE.HemisphereLight(0xd2e0eb, 0x2a3136, 0.78);
+    this.hemiLight = new THREE.HemisphereLight(
+      TIME_OF_DAY_MODES[0].hemiSky,
+      TIME_OF_DAY_MODES[0].hemiGround,
+      TIME_OF_DAY_MODES[0].hemiIntensity
+    );
     this.scene.add(this.hemiLight);
-    this.keyLight = new THREE.DirectionalLight(0xffe6c2, 1.05);
+    this.keyLight = new THREE.DirectionalLight(TIME_OF_DAY_MODES[0].keyColor, TIME_OF_DAY_MODES[0].keyIntensity);
     this.keyLight.position.set(12, 28, 18);
     this.keyLight.castShadow = false;
     this.scene.add(this.keyLight);
 
-    this.fillLight = new THREE.DirectionalLight(0x9ec0de, 0.45);
+    this.fillLight = new THREE.DirectionalLight(TIME_OF_DAY_MODES[0].fillColor, TIME_OF_DAY_MODES[0].fillIntensity);
     this.fillLight.position.set(-5, 3, -5);
     this.scene.add(this.fillLight);
 
@@ -247,7 +251,7 @@ export class LiftScene {
       this.renderPass = new RenderPass(this.scene, this.camera);
       this.composer.addPass(this.renderPass);
 
-      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.2, 0.45, 0.84);
+      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), this.timeOfDay.bloomStrength, 0.45, 0.88);
       this.composer.addPass(this.bloomPass);
 
       this.outputPass = new OutputPass();
@@ -1440,7 +1444,7 @@ export class LiftScene {
       this.renderer.toneMappingExposure = mode.exposure;
     }
     if (this.bloomPass) {
-      this.bloomPass.strength = mode.bloomStrength ?? 0.24;
+      this.bloomPass.strength = mode.bloomStrength ?? 0.08;
     }
     this.guestRoomView?.setTimeOfDay?.(mode.id);
     if (this.ready) this.applyVisibility(c);

@@ -13,6 +13,7 @@ const unitSphere = new THREE.SphereGeometry(1, 12, 10);
 const up = new THREE.Vector3(0, 1, 0);
 
 const SHAFT_CUTOUT = { minX: -31.0, maxX: -25.0, minZ: 8.85, maxZ: 11.15 };
+const LIB_VOID = { minX: -50.0, maxX: -44.6, minZ: 13.6, maxZ: 26.4 };
 
 export const MALL_STORY_H = PITCH * 2; // 7.0m per double-height Mall story (2 Hotel floors)
 export const MALL_ROOF_Y = 5 * MALL_STORY_H; // 35.0m above ground (= Hotel 10F height)
@@ -172,12 +173,12 @@ export class MallScene {
       warmLed: new THREE.MeshStandardMaterial({
         color: 0xf7dca9,
         emissive: 0xe6ad5c,
-        emissiveIntensity: 0.48,
+        emissiveIntensity: 0.30,
       }),
       cyanLed: new THREE.MeshStandardMaterial({
         color: 0x89f2e6,
         emissive: 0x39c9bb,
-        emissiveIntensity: 0.58,
+        emissiveIntensity: 0.36,
       }),
       yellow: new THREE.MeshBasicMaterial({ color: 0xdfc25c }),
       black: mat(0x1c2226, 0.85, 0.1),
@@ -702,7 +703,7 @@ export class MallScene {
     // Floor Slab Ceiling Rings (kept 2cm clear below M2F terrazzo bottom at y = 6.80m to eliminate Z-fighting)
     this.slabWithCutouts(g, 'Mall_M1F_ceil_N', -50, -14, 4, 12.8, MALL_STORY_H - 0.30, 0.16, m.white, [SHAFT_CUTOUT]);
     this.box(g, 'Mall_M1F_ceil_S', [36, 0.16, 8.8], [-32, MALL_STORY_H - 0.30, 31.6], m.white);
-    this.box(g, 'Mall_M1F_ceil_W', [10, 0.16, 14.4], [-45, MALL_STORY_H - 0.30, 20], m.white);
+    this.slabWithCutouts(g, 'Mall_M1F_ceil_W', -50, -40, 12.8, 27.2, MALL_STORY_H - 0.30, 0.16, m.white, [LIB_VOID]);
     this.box(g, 'Mall_M1F_ceil_E', [8, 0.16, 14.4], [-18, MALL_STORY_H - 0.30, 20], m.white);
 
     // 3 M1F Flagship Luxury Stores (flush to outer walls with zero rear dead space) & Roastery Cafe
@@ -746,13 +747,43 @@ export class MallScene {
       productColor: 0x70c7b4,
     });
 
-    // Roastery Cafe Island (south/east of central lobby portal so walkway stays wide open)
-    this.cyl(g, 'Mall_roastery_island', 2.2, 2.4, 1.05, [-18.4, 0.525, 25.0], m.champagne, 5, {
+    // Roastery Cafe Island (hollow C-shaped circular counter bar with spacious barista interior)
+    const cafeInfo = {
       action: 'mallCafe',
       floorIndex: 5,
       label: '더 현대 로스터리 · 시그니처 카페',
-    });
-    this.cyl(g, 'Mall_roastery_top', 2.45, 2.45, 0.1, [-18.4, 1.08, 25.0], m.terrazzo);
+    };
+    const roasteryGroup = new THREE.Group();
+    roasteryGroup.name = 'Mall_roastery_island';
+    roasteryGroup.position.set(-18.4, 0, 25.0);
+    g.add(roasteryGroup);
+    const roasteryRadius = 2.15;
+    for (let i = 1; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      const rx = Math.cos(a) * roasteryRadius;
+      const rz = Math.sin(a) * roasteryRadius;
+      const seg = this.box(
+        roasteryGroup,
+        `Mall_roastery_counter_${i}`,
+        [1.18, 1.05, 0.56],
+        [rx, 0.525, rz],
+        m.champagne,
+        null,
+        cafeInfo
+      );
+      seg.rotation.y = -a + Math.PI / 2;
+      const topSeg = this.box(
+        roasteryGroup,
+        `Mall_roastery_top_${i}`,
+        [1.22, 0.1, 0.62],
+        [rx, 1.08, rz],
+        m.terrazzo,
+        null,
+        cafeInfo
+      );
+      topSeg.rotation.y = -a + Math.PI / 2;
+    }
+    this.world.addObstacle(5, -18.4 - 2.45, -18.4 + 2.45, 25.0 - 2.45, 25.0 + 2.45);
     this.box(g, 'Mall_roastery_canopy', [3.8, 0.14, 3.8], [-18.4, 3.2, 25.0], m.warmWood);
     this.box(g, 'Mall_roastery_light', [3.4, 0.05, 3.4], [-18.4, 3.1, 25.0], m.warmLed);
     for (const px of [-18.4 - 1.68, -18.4 + 1.68]) {
@@ -871,7 +902,18 @@ export class MallScene {
     // Four wide perimeter slabs around Central Atrium Void (x ∈ [-40, -22], z ∈ [12.8, 27.2]) + Dual Lift shaft cutout
     this.slabWithCutouts(g, 'Mall_gallery_N', -50, -14, 4, 12.8, -0.1, 0.2, m.terrazzo, [SHAFT_CUTOUT]);
     this.box(g, 'Mall_gallery_S', [36, 0.2, 8.8], [-32, -0.1, 31.6], m.terrazzo);
-    this.box(g, 'Mall_gallery_W', [10, 0.2, 14.4], [-45, -0.1, 20], m.terrazzo);
+    if (f === 7) {
+      this.slabWithCutouts(g, 'Mall_gallery_W', -50, -40, 12.8, 27.2, -0.1, 0.2, m.terrazzo, [LIB_VOID]);
+      this.box(g, 'Mall_lib_void_rail_E', [0.08, 1.15, 12.8], [-44.58, 0.575, 20.0], m.glass);
+      this.box(g, 'Mall_lib_void_fascia_E', [0.2, 0.34, 12.8], [-44.56, -0.08, 20.0], m.warmWood);
+      this.box(g, 'Mall_lib_void_rail_N', [5.4, 1.15, 0.08], [-47.3, 0.575, 13.58], m.glass);
+      this.box(g, 'Mall_lib_void_fascia_N', [5.4, 0.34, 0.2], [-47.3, -0.08, 13.56], m.warmWood);
+      this.box(g, 'Mall_lib_void_rail_S', [5.4, 1.15, 0.08], [-47.3, 0.575, 26.42], m.glass);
+      this.box(g, 'Mall_lib_void_fascia_S', [5.4, 0.34, 0.2], [-47.3, -0.08, 26.44], m.warmWood);
+      this.world.addObstacle(7, -50.0, -44.55, 13.55, 26.45);
+    } else {
+      this.box(g, 'Mall_gallery_W', [10, 0.2, 14.4], [-45, -0.1, 20], m.terrazzo);
+    }
     this.box(g, 'Mall_gallery_E', [8, 0.2, 14.4], [-18, -0.1, 20], m.terrazzo);
 
     // 7.0m perimeter walls (East wall fully closed since escalators relocated to Mall Center)
@@ -900,12 +942,12 @@ export class MallScene {
 
     // Interactive Skybridge marker pads on M3F (9) & M4F (11) Central Escalator Landings
     if (f === 9 || f === 11) {
-      this.box(g, `Mall_${meta.mallCode}_skybridge_marker_E`, [2.6, 0.04, 2.0], [-23.5, 0.02, 23.4], m.warmLed, null, {
+      this.box(g, `Mall_${meta.mallCode}_skybridge_marker_E`, [2.6, 0.01, 2.0], [-23.5, 0.005, 23.4], m.terrazzo, null, {
         action: 'mallSkybridge',
         floorIndex: f,
         label: `${meta.mallCode} 플로팅 아트리움 스카이브리지`,
       });
-      this.box(g, `Mall_${meta.mallCode}_skybridge_marker_W`, [2.6, 0.04, 2.0], [-38.5, 0.02, 23.4], m.warmLed, null, {
+      this.box(g, `Mall_${meta.mallCode}_skybridge_marker_W`, [2.6, 0.01, 2.0], [-38.5, 0.005, 23.4], m.terrazzo, null, {
         action: 'mallSkybridge',
         floorIndex: f,
         label: `${meta.mallCode} 플로팅 아트리움 스카이브리지`,
@@ -1778,26 +1820,41 @@ export class MallScene {
     this.box(ext, 'Mall_curtain_wall_header', [4.0, totalH - 3.6, 0.12], [-32.0, 3.6 + (totalH - 3.6) / 2, 36.0], m.glass);
     this.box(ext, 'Mall_west_curtain_skin', [0.1, totalH, 32.0], [-50.1, totalH / 2, 20.0], m.glass);
 
-    // 3. Parametric Wave Fins + Vertical DMX RGBW LED Facade Strips
+    // 3. Parametric Wave Fins + Vertical DMX RGBW LED Facade Strips (split around media facade so nothing overlays it)
+    const addDmxStrip = (name, height, yPos, x, zPos, phase) => {
+      const stripMat = new THREE.MeshStandardMaterial({
+        color: 0x76d6ff,
+        emissive: 0x4fb8ff,
+        emissiveIntensity: 0.72,
+        roughness: 0.2,
+      });
+      const strip = new THREE.Mesh(unitBox, stripMat);
+      strip.name = name;
+      strip.scale.set(0.06, height, 0.08);
+      strip.position.set(x, yPos, zPos);
+      strip.userData = { dynamic: true, phase };
+      ext.add(strip);
+      this.dmxStrips.push(strip);
+    };
     for (let i = 0; i <= 18; i++) {
       const x = -49.5 + i * 1.95;
       if (Math.abs(x + 32.0) < 2.2) continue;
       const wave = 0.6 + Math.sin(i * 0.45) * 0.4;
-      this.box(ext, `Mall_wave_fin_${i}`, [0.12, totalH + 0.6, wave], [x, totalH / 2 + 0.2, 36.25 + wave * 0.5], m.white);
-      if (i % 3 === 0) {
-        const stripMat = new THREE.MeshStandardMaterial({
-          color: 0x76d6ff,
-          emissive: 0x4fb8ff,
-          emissiveIntensity: 0.72,
-          roughness: 0.2,
-        });
-        const strip = new THREE.Mesh(unitBox, stripMat);
-        strip.name = `Mall_DMX_strip_${i}`;
-        strip.scale.set(0.06, totalH, 0.08);
-        strip.position.set(x, totalH / 2, 36.32 + wave);
-        strip.userData = { dynamic: true, phase: i * 0.38 };
-        ext.add(strip);
-        this.dmxStrips.push(strip);
+      const behindMediaWall = x >= -46.85 && x <= -35.15;
+      if (behindMediaWall) {
+        const lowerH = 13.5;
+        const upperH = totalH - 21.0;
+        this.box(ext, `Mall_wave_fin_${i}_low`, [0.12, lowerH, wave], [x, lowerH / 2, 36.25 + wave * 0.5], m.white);
+        this.box(ext, `Mall_wave_fin_${i}_high`, [0.12, upperH, wave], [x, 21.5 + upperH / 2, 36.25 + wave * 0.5], m.white);
+        if (i % 3 === 0) {
+          addDmxStrip(`Mall_DMX_strip_${i}_low`, lowerH, lowerH / 2, x, 36.32 + wave, i * 0.38);
+          addDmxStrip(`Mall_DMX_strip_${i}_high`, totalH - 21.5, 21.5 + (totalH - 21.5) / 2, x, 36.32 + wave, i * 0.38);
+        }
+      } else {
+        this.box(ext, `Mall_wave_fin_${i}`, [0.12, totalH + 0.6, wave], [x, totalH / 2 + 0.2, 36.25 + wave * 0.5], m.white);
+        if (i % 3 === 0) {
+          addDmxStrip(`Mall_DMX_strip_${i}`, totalH, totalH / 2, x, 36.32 + wave, i * 0.38);
+        }
       }
     }
 
@@ -1806,7 +1863,7 @@ export class MallScene {
       this.box(ext, `Mall_spandrel_S_${s}`, [36.2, 0.34, 0.3], [-32.0, s * MALL_STORY_H, 36.1], m.charcoal);
     }
 
-    // 4. Anamorphic 3D Digital Media Facade Wall (y = 14m..23m)
+    // 4. Anamorphic 3D Digital Media Facade Wall (y = 14m..23m, mounted proud of all fins)
     const mediaCanvas = safeCanvasTexture(1024, 512, (ctx, w, h) => {
       ctx.fillStyle = '#0c1626';
       ctx.fillRect(0, 0, w, h);
@@ -1821,6 +1878,7 @@ export class MallScene {
       ctx.fillText('LUXURY · STARFIELD LIBRARY · IMAX CINEMA', w / 2, h / 2 + 44);
     });
     if (mediaCanvas) {
+      this.box(ext, 'Mall_anamorphic_media_frame', [11.7, 7.9, 0.22], [-41.0, 17.5, 37.31], m.charcoal);
       const mediaMat = new THREE.MeshStandardMaterial({
         map: mediaCanvas.tex,
         emissiveMap: mediaCanvas.tex,
@@ -1830,7 +1888,7 @@ export class MallScene {
       });
       const screen = new THREE.Mesh(new THREE.PlaneGeometry(11.4, 7.6), mediaMat);
       screen.name = 'Mall_anamorphic_media_facade';
-      screen.position.set(-41.0, 17.5, 36.78);
+      screen.position.set(-41.0, 17.5, 37.44);
       screen.userData.dynamic = true;
       this.markInteractive(screen, { action: 'mallMediaWall', label: '아나모픽 3D LED 미디어 파사드' });
       ext.add(screen);
@@ -2319,17 +2377,17 @@ export class MallScene {
     const specs = [
       // M1F (floor 5) — Bustling open Hotel↔Mall promenade, luxury stores, waterfall & concierge
       { id: 'crowd-1', name: '쇼핑객 지우', role: 'VIP 쇼퍼', floor: 5, x: -13.0, z: 15.2, toX: -20.5, toZ: 15.2, coat: 0xd4a46a, bag: 0x9e3229, quote: '호텔 1층 연결 베스티뷸 자동 유리문을 지나 바로 쇼핑몰 명품관으로 이어지니 동선이 정말 고급스럽네요!' },
-      { id: 'crowd-2', name: '방문객 민석', role: '건축 사진가', floor: 5, x: -20.6, z: 24.8, toX: -20.6, toZ: 13.0, coat: 0x2c4251, bag: null, quote: '7m 층고로 뚫린 5개 층 보이드와 워터폴 가든 스케일이 압도적이네요.' },
+      { id: 'crowd-2', name: '방문객 민석', role: '건축 사진가', floor: 5, x: -21.4, z: 24.8, toX: -21.4, toZ: 13.0, coat: 0x2c4251, bag: null, quote: '7m 층고로 뚫린 5개 층 보이드와 워터폴 가든 스케일이 압도적이네요.' },
       { id: 'crowd-3', name: '커플 유진', role: '몰 방문객', floor: 5, x: -24.5, z: 26.8, toX: -39.5, toZ: 26.8, coat: 0x733a4b, bag: 0xe6c87a, quote: '방금 샤넬이랑 에르메스 구경하고 별마당 서가 보러 가는 중이에요!' },
       { id: 'crowd-4', name: '컨시어지 하은', role: '몰 컨시어지 매니저', floor: 5, x: -32.2, z: 12.2, toX: -32.2, toZ: 12.2, coat: 0xc4ab82, bag: null, quote: '어떠신가요? M1F 명품관부터 꼭대기 M5F IMAX 영화관까지 듀얼 투명 전망 엘리베이터로 연결됩니다.' },
       { id: 'crowd-5', name: '쇼퍼 태현', role: '트렌드 헌터', floor: 5, x: -42.5, z: 16.0, toX: -42.5, toZ: 28.5, coat: 0x3b594a, bag: 0x243440, quote: '매장 앞 복도가 탁 트이고 넓어져서 아이쇼핑하기 정말 좋네요.' },
-      { id: 'crowd-6', name: '바리스타 도윤', role: '로스터리 헤드 바리스타', floor: 5, x: -19.2, z: 23.0, toX: -20.8, toZ: 27.5, coat: 0x45352b, bag: null, quote: '워터폴 가든 앞에서 스페셜티 콜드브루 한 잔 즐겨보세요!' },
+      { id: 'crowd-6', name: '바리스타 도윤', role: '로스터리 헤드 바리스타', floor: 5, x: -18.4, z: 24.4, toX: -18.4, toZ: 25.6, coat: 0x45352b, bag: null, quote: '워터폴 가든 앞에서 스페셜티 콜드브루 한 잔 즐겨보세요!' },
       { id: 'crowd-7', name: '방문객 서아', role: '호텔 투숙객', floor: 5, x: -12.0, z: 16.6, toX: -19.2, toZ: 16.6, coat: 0x4a7382, bag: 0xd9a05b, quote: '호텔 체크인하고 연결 유리 게이트를 지나 명품관으로 쇼핑하러 나왔어요.' },
       { id: 'crowd-8', name: '가족 방문객 수진', role: '야외 광장 방문객', floor: 5, x: -31.8, z: 38.0, toX: -31.8, toZ: 31.0, coat: 0xa64d64, bag: 0xf2e3c2, quote: '미디어 파사드 영상이 멋져서 사진 찍고 자동문으로 들어가는 길이에요.' },
 
       // M2F (floor 7) — Fashion, Gentle Monster, Nike, Starfield Library
       { id: 'crowd-9', name: '패셔니스타 나연', role: '젠틀몬스터 방문객', floor: 7, x: -20.5, z: 14.0, toX: -20.5, toZ: 26.5, coat: 0x1e242b, bag: 0xebe6dc, quote: 'M2F 젠틀몬스터랑 아더에러 매장이 7m 층고라 미술관 같아요!' },
-      { id: 'crowd-10', name: '북러버 준호', role: '도서관 독서가', floor: 7, x: -43.5, z: 16.5, toX: -43.5, toZ: 24.5, coat: 0x5c4b3b, bag: null, quote: '14m 별마당 아트리움 서가를 2층 난간에서 내려다보니 정말 웅장해요.' },
+      { id: 'crowd-10', name: '북러버 준호', role: '도서관 독서가', floor: 7, x: -42.0, z: 16.5, toX: -42.0, toZ: 24.5, coat: 0x5c4b3b, bag: null, quote: '14m 별마당 아트리움 서가를 2층 난간에서 내려다보니 정말 웅장해요.' },
       { id: 'crowd-11', name: '쇼퍼 다은', role: '스니커즈 마니아', floor: 7, x: -37.5, z: 12.0, toX: -23.5, toZ: 12.0, coat: 0xd15849, bag: 0xe6843c, quote: '나이키 서울 한정판 득템했어요! 이제 중앙 에스컬레이터 타고 3층 올라가려고요.' },
       { id: 'crowd-12', name: '뷰티 크리에이터 리나', role: '뷰티 에디터', floor: 7, x: -38.5, z: 29.8, toX: -25.0, toZ: 29.8, coat: 0x91678f, bag: 0x73c97b, quote: '올리브영 럭스 쇼룸 체험 코너가 정말 잘 돼 있네요.' },
       { id: 'crowd-13', name: '산책객 성민', role: '몰 방문객', floor: 7, x: -19.8, z: 8.2, toX: -24.0, toZ: 11.8, coat: 0x3b4d5e, bag: null, quote: '북측 산책로를 돌아 듀얼 전망 엘리베이터 타기 정말 편하네요!' },

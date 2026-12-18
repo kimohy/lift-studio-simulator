@@ -10,7 +10,7 @@ export const QUALITY_PRESETS = {
     postProcessing: false,
     weatherParticles: false,
     cameraFar: 145,
-    environmentIntensity: 0.38,
+    environmentIntensity: 0.24,
   },
   medium: {
     id: 'medium',
@@ -21,7 +21,7 @@ export const QUALITY_PRESETS = {
     postProcessing: false,
     weatherParticles: true,
     cameraFar: 220,
-    environmentIntensity: 0.55,
+    environmentIntensity: 0.32,
   },
   high: {
     id: 'high',
@@ -32,7 +32,7 @@ export const QUALITY_PRESETS = {
     postProcessing: true,
     weatherParticles: true,
     cameraFar: 260,
-    environmentIntensity: 0.68,
+    environmentIntensity: 0.38,
   },
 };
 

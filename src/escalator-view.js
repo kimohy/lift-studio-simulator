@@ -5,6 +5,34 @@ import { hotelSignTexture } from './hotel-sign.js';
 
 const STEP_COUNT = 48;
 
+function buildTerrazzoDeckTexture() {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const c = canvas.getContext?.('2d');
+  if (c && typeof c.fillRect === 'function') {
+    const base = 226;
+    c.fillStyle = `rgb(${base},${base},${base - 4})`;
+    c.fillRect(0, 0, 256, 256);
+    let seed = 109;
+    const rnd = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    for (let i = 0; i < 900; i++) {
+      const shade = base - 20 + Math.floor(rnd() * 40);
+      c.fillStyle = `rgba(${shade},${shade},${shade},0.16)`;
+      c.fillRect(rnd() * 256, rnd() * 256, 2 + rnd() * 3, 1 + rnd() * 3);
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 3);
+  return tex;
+}
+
 export class EscalatorView {
   constructor(scene, pickables = null) {
     this.root = new THREE.Group();
@@ -17,7 +45,13 @@ export class EscalatorView {
     const steel = new THREE.MeshStandardMaterial({ color: 0x8d9ca0, metalness: 0.82, roughness: 0.26 });
     const champagne = new THREE.MeshStandardMaterial({ color: 0xc4ab82, metalness: 0.76, roughness: 0.3 });
     const black = new THREE.MeshStandardMaterial({ color: 0x1d272b, roughness: 0.55 });
-    const stone = new THREE.MeshStandardMaterial({ color: 0xe6dfd3, roughness: 0.4 });
+    const stoneTex = buildTerrazzoDeckTexture();
+    const stone = new THREE.MeshStandardMaterial({
+      color: 0xe6dfd3,
+      roughness: 0.36,
+      metalness: 0.06,
+      ...(stoneTex ? { map: stoneTex } : {}),
+    });
     const concrete = new THREE.MeshStandardMaterial({ color: 0x8b918e, roughness: 0.9 });
     const basementWall = new THREE.MeshStandardMaterial({ color: 0xc9c6be, roughness: 0.72 });
     const pitFloor = new THREE.MeshStandardMaterial({ color: 0x353c42, roughness: 0.88 });
@@ -37,12 +71,12 @@ export class EscalatorView {
       side: THREE.DoubleSide,
     });
     const tread = new THREE.MeshStandardMaterial({ color: 0x5c6a70, metalness: 0.72, roughness: 0.35 });
-    const yellow = new THREE.MeshBasicMaterial({ color: 0xe9cb72 });
+    const yellow = new THREE.MeshStandardMaterial({ color: 0xcfb25e, roughness: 0.48, metalness: 0.15 });
     const emeraldLed = new THREE.MeshStandardMaterial({
-      color: 0x55ffaa,
-      emissive: 0x22cc77,
-      emissiveIntensity: 0.85,
-      roughness: 0.3,
+      color: 0xd8cdb8,
+      emissive: 0x9c8b6e,
+      emissiveIntensity: 0.18,
+      roughness: 0.45,
     });
     const redHousing = new THREE.MeshStandardMaterial({ color: 0xe0c030, roughness: 0.5 });
     const redMushroom = new THREE.MeshStandardMaterial({
@@ -70,8 +104,18 @@ export class EscalatorView {
       sg.rotation.y = rot;
       const py = pos[1];
 
-      box(sg, 'Escalator_sign_frame', [1.32, 0.44, 0.05], [0, 0, 0], champagne);
-      box(sg, 'Escalator_sign_body', [1.27, 0.4, 0.056], [0, 0, 0], black);
+      const frameW = totem ? 0.76 : 1.32;
+      const frameH = totem ? 0.28 : 0.44;
+      const frameD = totem ? 0.04 : 0.05;
+      const bodyW = totem ? 0.72 : 1.27;
+      const bodyH = totem ? 0.25 : 0.4;
+      const bodyD = totem ? 0.046 : 0.056;
+      const faceW = totem ? 0.70 : 1.25;
+      const faceH = totem ? 0.23 : 0.38;
+      const faceZ = totem ? 0.026 : 0.032;
+
+      box(sg, 'Escalator_sign_frame', [frameW, frameH, frameD], [0, 0, 0], champagne);
+      box(sg, 'Escalator_sign_body', [bodyW, bodyH, bodyD], [0, 0, 0], black);
 
       const faceMat = new THREE.MeshBasicMaterial({
         map: tex,
@@ -80,26 +124,26 @@ export class EscalatorView {
         polygonOffsetFactor: -1,
         polygonOffsetUnits: -1,
       });
-      const front = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 0.38), faceMat);
+      const front = new THREE.Mesh(new THREE.PlaneGeometry(faceW, faceH), faceMat);
       front.name = 'Escalator_sign_face_front';
-      front.position.set(0, 0, 0.032);
+      front.position.set(0, 0, faceZ);
       sg.add(front);
 
-      const back = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 0.38), faceMat);
+      const back = new THREE.Mesh(new THREE.PlaneGeometry(faceW, faceH), faceMat);
       back.name = 'Escalator_sign_face_back';
-      back.position.set(0, 0, -0.032);
+      back.position.set(0, 0, -faceZ);
       back.rotation.y = Math.PI;
       sg.add(back);
 
-      const postH = Math.max(0.2, py - 0.22);
-      for (const sx of [-0.5, 0.5]) {
-        box(sg, 'Escalator_sign_post', [0.045, postH, 0.045], [sx, -0.22 - postH / 2, 0], champagne);
-        if (!totem) {
+      const postH = Math.max(0.2, py - frameH / 2);
+      if (totem) {
+        box(sg, 'Escalator_sign_post', [0.032, postH, 0.032], [0, -frameH / 2 - postH / 2, 0], champagne);
+        box(sg, 'Escalator_sign_base', [0.42, 0.03, 0.14], [0, -py + 0.015, 0], champagne);
+      } else {
+        for (const sx of [-0.5, 0.5]) {
+          box(sg, 'Escalator_sign_post', [0.045, postH, 0.045], [sx, -frameH / 2 - postH / 2, 0], champagne);
           box(sg, 'Escalator_sign_flange', [0.11, 0.04, 0.11], [sx, -py + 0.02, 0], champagne);
         }
-      }
-      if (totem) {
-        box(sg, 'Escalator_sign_base', [1.14, 0.04, 0.18], [0, -py + 0.02, 0], champagne);
       }
 
       g.add(sg);
@@ -136,8 +180,8 @@ export class EscalatorView {
       }
 
       if (!isParking) {
-        box(g, 'Escalator_soffit_led_E', [2.6, 0.05, 7.0], [-23.5, -0.18, 20.9], emeraldLed);
-        box(g, 'Escalator_soffit_led_W', [f === 13 ? 2.1 : 2.6, 0.05, 7.0], [f === 13 ? -38.225 : -38.5, -0.18, 20.9], emeraldLed);
+        box(g, 'Escalator_soffit_led_E', [2.6, 0.05, 7.0], [-23.5, -0.18, 20.9], stone);
+        box(g, 'Escalator_soffit_led_W', [f === 13 ? 2.1 : 2.6, 0.05, 7.0], [f === 13 ? -38.225 : -38.5, -0.18, 20.9], stone);
       }
 
       // North & South side balustrades (open panoramic glass in Atrium, finished bright cove walls in basement)
@@ -175,8 +219,8 @@ export class EscalatorView {
       // Floor & Direction Signage on Grounded Stanchion Totems
       const fmtStop = (sf) => (sf < 5 ? FLOORS[sf] : `M${(sf - 3) / 2}F`);
       const floorTag = f < 5 ? `${FLOORS[f]} 주차장` : fmtStop(f);
-      sign(g, [`${floorTag} · 직통 에스컬레이터`, 'DIRECT EXPRESS ESCALATOR'], [-22.46, 2.15, 17.22], 0, false);
-      sign(g, [`${floorTag} · 직통 에스컬레이터`, 'DIRECT EXPRESS ESCALATOR'], [-39.32, 2.15, 24.58], Math.PI, false);
+      sign(g, [`${floorTag} · 직통 에스컬레이터`, 'DIRECT EXPRESS ESCALATOR'], [-22.90, 2.15, 17.26], 0, false);
+      sign(g, [`${floorTag} · 직통 에스컬레이터`, 'DIRECT EXPRESS ESCALATOR'], [-38.75, 2.15, 24.54], Math.PI, false);
 
       const upStop = idx < ESCALATOR_STOPS.length - 1 ? ESCALATOR_STOPS[idx + 1] : null;
       const downStop = idx > 0 ? ESCALATOR_STOPS[idx - 1] : null;
@@ -200,7 +244,7 @@ export class EscalatorView {
           upStop !== null ? `↑ ${fmtStop(upStop)} (${upLane})` : '최상층 · IMAX·하늘정원',
           downStop !== null ? `↓ ${fmtStop(downStop)} (${downLane})` : '최하층 · B5 주차장',
         ];
-        sign(g, routes, [x, 1.88, 23.15], rot, true);
+        sign(g, routes, [x, 1.68, 23.15], rot, true);
       }
 
       if (f === 13) {
@@ -237,8 +281,8 @@ export class EscalatorView {
         }
         for (const x of [-25, -37]) {
           const cy = x === layout.start ? 0.016 : h + 0.016;
-          box(g, 'Escalator_comb_plate', [0.36, 0.035, 1.48], [x, cy, z], yellow);
-          box(g, 'Escalator_comb_light', [0.38, 0.014, 1.44], [x, cy - 0.014, z], emeraldLed);
+          box(g, 'Escalator_comb_plate', [0.36, 0.035, 1.48], [x, cy, z], steel);
+          box(g, 'Escalator_comb_light', [0.38, 0.014, 1.44], [x, cy - 0.014, z], champagne);
         }
 
         // Emergency Stop Switch on newel post

@@ -679,23 +679,23 @@ export function decorateFloor(room, floor, { expanded = false, pickables = null,
         if (pickables) pickables.push(part);
       }
     } else {
-      // Wall-mounted smart concierge / EV terminal on left vestibule wall (x = -2.45, z = 1.42)
+      // Wall-mounted smart concierge / EV terminal on left vestibule south pier (x = -2.45, z = 3.26, clear of landing wall and doorway)
       const frame = box(
         `Floor_amenity_kiosk_${FLOORS[floor]}`,
         [0.05, 0.48, 0.58],
-        [-2.45, 1.38, 1.42],
+        [-2.45, 1.38, 3.26],
         materials.black
       );
       const trim = box(
         `Floor_amenity_trim_${FLOORS[floor]}`,
         [0.06, 0.035, 0.62],
-        [-2.445, 1.64, 1.42],
+        [-2.445, 1.64, 3.26],
         materials.gold
       );
       const screen = sign(
         `Floor_amenity_screen_${FLOORS[floor]}`,
         [amenitySpec.name, amenitySpec.badge],
-        [-2.418, 1.38, 1.42],
+        [-2.418, 1.38, 3.26],
         0.8,
         0.64,
         Math.PI / 2

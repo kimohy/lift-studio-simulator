@@ -2208,6 +2208,17 @@ export class GameMode {
       return;
     }
 
+    if (!isOpen && !this.stay.canAccess(room)) {
+      this.message(
+        this.stay.keycard
+          ? `🔒 ${room}호는 출입할 수 없습니다. 1층 리셉션에서 체크인한 배정 객실(${this.stay.keycard.room}호)만 입장 가능합니다.`
+          : `🔒 ${room}호는 체크인 후 입장할 수 있습니다. 먼저 1층 리셉션에서 체크인하여 객실 키카드를 발급받으세요.`
+      );
+      this.messageUntil = performance.now() + 4500;
+      this.updateHUD();
+      return;
+    }
+
     const nextOpen = !isOpen;
     if (this.commands) this.commands.send({ type: 'setRoomOpen', room, open: nextOpen });
     else this.world?.setRoomOpen?.(room, nextOpen);
@@ -2475,9 +2486,13 @@ export class GameMode {
       case 'otherRoomDoor': {
         const isOpen = this.world?.isRoomOpen?.(d.room);
         const assigned = this.stay.canAccess(d.room);
-        return assigned
-          ? `🔑 ${d.room}호 · 내 배정 객실 ${isOpen ? '닫기 / 복도 이동 🚪' : '키카드로 열기'}`
-          : `🚪 ${d.room}호 · 객실 둘러보기 (${isOpen ? '문 닫기' : '문 열기'})`;
+        if (assigned) {
+          return `🔑 ${d.room}호 · 내 배정 객실 ${isOpen ? '닫기 / 복도 이동 🚪' : '키카드로 열기'}`;
+        }
+        if (isOpen) {
+          return `🚪 ${d.room}호 · 문 닫기`;
+        }
+        return `🔒 ${d.room}호 · 체크인 필요 (${this.stay.keycard ? `배정 객실: ${this.stay.keycard.room}호` : '1층 리셉션 체크인'})`;
       }
       case 'suiteExit':
         return `${d.room}호 · 복도로 나가기 🚪`;

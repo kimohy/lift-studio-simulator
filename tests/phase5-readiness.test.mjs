@@ -69,7 +69,7 @@ test('LiftScene setGraphicsQuality and cycleGraphicsQuality update camera, light
   assert.equal(low.id, 'low');
   assert.equal(v.postProcessingEnabled, false);
   assert.equal(v.camera.far, 145);
-  assert.equal(v.scene.environmentIntensity, 0.38);
+  assert.equal(v.scene.environmentIntensity, 0.24);
   assert.equal(v.weatherPoints.visible, false);
 
   const med = v.cycleGraphicsQuality();

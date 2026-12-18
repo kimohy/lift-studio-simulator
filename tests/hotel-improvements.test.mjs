@@ -867,3 +867,180 @@ test('hotel guest room door number plaques stay attached and swing with opened d
     globalThis.document = prevDoc;
   }
 });
+
+test('calibrated global brightness, non-fluorescent escalator landings, and unobstructed kiosks/banners', async () => {
+  const THREE = await import('three');
+  const { EscalatorView } = await import('../src/escalator-view.js');
+  const { decorateFloor } = await import('../src/floor-interiors.js');
+  const { QUALITY_PRESETS } = await import('../src/graphics-quality.js');
+
+  const day = TIME_OF_DAY_MODES.find((m) => m.id === 'day');
+  assert.ok(day.exposure <= 0.70, `Expected day exposure <= 0.70, got ${day.exposure}`);
+  assert.ok(day.keyIntensity <= 0.80 && day.hemiIntensity <= 0.55, 'Daytime lights should avoid over-brightness');
+  assert.ok(QUALITY_PRESETS.medium.environmentIntensity <= 0.35);
+
+  const prevDoc = globalThis.document;
+  globalThis.document = {
+    createElement: () => ({
+      width: 256,
+      height: 256,
+      getContext: () => ({
+        fillRect() {},
+        strokeRect() {},
+        fillText() {},
+      }),
+    }),
+  };
+  try {
+    // 1. Escalator landing decks & soffits match mall terrazzo without neon green glow
+    const ev = new EscalatorView(new THREE.Scene());
+    const m1fGroup = ev.root.children.find((g) => g.userData.floorIndex === 5);
+    assert.ok(m1fGroup);
+    const entryDeck = m1fGroup.getObjectByName('Entry_platform');
+    const exitDeck = m1fGroup.getObjectByName('Exit_platform');
+    assert.equal(entryDeck.material.color.getHex(), 0xe6dfd3);
+    assert.equal(exitDeck.material.color.getHex(), 0xe6dfd3);
+
+    let hasNeonGreen = false;
+    ev.root.traverse((obj) => {
+      if (obj.isMesh && obj.material) {
+        const c = obj.material.color?.getHex?.();
+        const e = obj.material.emissive?.getHex?.();
+        if (c === 0x55ffaa || e === 0x22cc77) hasNeonGreen = true;
+      }
+    });
+    assert.equal(hasNeonGreen, false, 'Escalator entrances should not emit neon green');
+
+    // 2. Escalator floor banners sit clear of Cinema_east_wall_full (x=-39.6) and east portal jamb (x=-22.05)
+    for (const sg of ev.signs) {
+      if (sg.position.z < 18.0 || sg.position.z > 24.0) {
+        assert.ok(sg.position.x > -39.475 && sg.position.x < -22.13, `Sign at x=${sg.position.x} should clear walls`);
+      }
+    }
+
+    // 3. 1F Grand Digital Concierge Kiosk sits on south pier clear of landing wall (z >= 2.90, <= 3.62)
+    const lobby1F = new THREE.Group();
+    decorateFloor(lobby1F, 5, { expanded: true, pickables: [] });
+    const kiosk1F = lobby1F.getObjectByName('Floor_amenity_kiosk_1');
+    const screen1F = lobby1F.getObjectByName('Floor_amenity_screen_1');
+    assert.ok(kiosk1F && screen1F);
+    assert.ok(kiosk1F.position.z - 0.29 >= 2.90, `1F kiosk z=${kiosk1F.position.z} overlaps doorway/landing wall`);
+    assert.ok(kiosk1F.position.z + 0.29 <= 3.62, `1F kiosk z=${kiosk1F.position.z} overlaps back wall`);
+    assert.ok(screen1F.position.z > 2.90);
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
+test('hollow Roastery cafe, unobstructed media facade, open 1F-2F Starfield void, compact escalator totems, and room check-in guard', async () => {
+  const THREE = await import('three');
+  const { MallScene } = await import('../src/mall-scene.js');
+  const { HotelWorld } = await import('../src/hotel-world.js');
+  const { EscalatorView } = await import('../src/escalator-view.js');
+  const { GameMode } = await import('../src/game-mode.js');
+  const { WalkingPlayer } = await import('../src/player.js');
+
+  const prevDoc = globalThis.document;
+  globalThis.document = {
+    createElement: () => ({
+      width: 256,
+      height: 256,
+      getContext: () => ({
+        fillRect() {},
+        strokeRect() {},
+        fillText() {},
+      }),
+    }),
+  };
+  try {
+    const world = new HotelWorld();
+    const mall = new MallScene(new THREE.Scene(), world, []);
+    mall.root.updateMatrixWorld(true);
+    mall.exterior.updateMatrixWorld(true);
+
+    // Issue 4: Hollow Roastery cafe counter & NPC positions
+    const roastery = mall.root.getObjectByName('Mall_roastery_island');
+    assert.ok(roastery && roastery.isGroup, 'Mall_roastery_island should be a hollow group of counter segments');
+    assert.ok(roastery.children.some((c) => c.name.startsWith('Mall_roastery_counter_')));
+    assert.equal(world.canOccupy(5, -18.4, 25.0), false, 'Roastery island center should block walking player');
+    const crowd6 = mall.mallPeople.find((p) => p.id === 'crowd-6');
+    const crowd2 = mall.mallPeople.find((p) => p.id === 'crowd-2');
+    assert.ok(crowd6 && crowd2);
+    assert.ok(Math.hypot(crowd6.x - -18.4, crowd6.z - 25.0) < 1.5, 'Barista crowd-6 must stay inside hollow cafe');
+    assert.ok(Math.hypot(crowd2.x - -18.4, crowd2.z - 25.0) > 2.5, 'Visitor crowd-2 must walk outside cafe');
+
+    // Issue 5: Anamorphic media facade forward of fins & no fin box overlapping facade bounds
+    const mediaScreen = mall.exterior.getObjectByName('Mall_anamorphic_media_facade');
+    assert.ok(mediaScreen && mediaScreen.position.z > 37.36);
+    const mediaBox = new THREE.Box3().setFromObject(mediaScreen);
+    mall.exterior.traverse((obj) => {
+      if (obj.isMesh && /^Mall_wave_fin_/.test(obj.name)) {
+        const finBox = new THREE.Box3().setFromObject(obj);
+        const overlapsX = finBox.max.x > mediaBox.min.x && finBox.min.x < mediaBox.max.x;
+        const overlapsY = finBox.max.y > mediaBox.min.y && finBox.min.y < mediaBox.max.y;
+        const overlapsZ = finBox.max.z > mediaBox.min.z && finBox.min.z < mediaBox.max.z;
+        assert.equal(overlapsX && overlapsY && overlapsZ, false, `${obj.name} must not intersect media facade`);
+      }
+    });
+
+    // Issue 6: M1F-M2F Starfield Library double-height void open at x in [-50, -44.6], z in [13.6, 26.4]
+    const m1f = mall.floorByIndex.get(5);
+    const m2f = mall.floorByIndex.get(7);
+    assert.ok(m2f.getObjectByName('Mall_lib_void_rail_E'), 'M2F should have glass balustrade along library void');
+    const ray = new THREE.Raycaster(new THREE.Vector3(-47.3, 12.0, 20.0), new THREE.Vector3(0, -1, 0), 0, 11.0);
+    const m1fCeilHits = ray.intersectObjects(m1f.children.filter((c) => c.name === 'Mall_M1F_ceil_W'), true);
+    const m2fFloorHits = ray.intersectObjects(m2f.children.filter((c) => c.name === 'Mall_gallery_W'), true);
+    assert.equal(m1fCeilHits.length, 0, 'M1F ceiling must be open in front of Starfield Library');
+    assert.equal(m2fFloorHits.length, 0, 'M2F gallery floor must be open in front of Starfield Library');
+    assert.equal(world.canOccupy(7, -47.0, 20.0), false, 'M2F library void must be blocked by railing');
+    assert.equal(world.canOccupy(7, -42.0, 20.0), true, 'M2F library walkway outside railing must remain walkable');
+
+    // Issue 7: Compact right-side escalator direction totems
+    const ev = new EscalatorView(new THREE.Scene());
+    const totems = ev.signs.filter((s) => Math.abs(s.position.z - 23.15) < 0.01);
+    assert.ok(totems.length > 0);
+    for (const t of totems) {
+      assert.equal(t.position.y, 1.68);
+      const frame = t.getObjectByName('Escalator_sign_frame');
+      assert.ok(frame && frame.scale.x <= 0.85, `Expected compact totem frame width <= 0.85, got ${frame?.scale.x}`);
+    }
+
+    // Issue 8: Non-checked-in rooms cannot be opened or entered
+    const gm = Object.create(GameMode.prototype);
+    gm.active = true;
+    gm.world = world;
+    gm.stay = new HotelStay();
+    gm.view = { gameRoom: null };
+    gm.player = new WalkingPlayer(null, world);
+    gm.player.floor = 9;
+    gm.player.zone = 'lobby';
+    gm.player.x = -1.38;
+    gm.player.z = 2.85;
+    let lastMsg = '';
+    gm.captureCameraPose = () => null;
+    gm.commitCameraLerp = () => {};
+    gm.applyCamera = () => {};
+    gm.message = (msg) => {
+      lastMsg = msg;
+    };
+    gm.updateHUD = () => {};
+
+    gm.inspectOtherRoom({ room: '501', floorIndex: 9 });
+    assert.equal(world.isRoomOpen('501'), false, 'Unchecked-in room 501 must stay closed');
+    assert.equal(gm.player.z, 2.85, 'Player must stay in corridor when room is not checked in');
+    assert.match(lastMsg, /체크인/);
+
+    // Checking into a different room (502) still blocks 501
+    gm.stay.checkIn('reception-a', '502');
+    gm.inspectOtherRoom({ room: '501', floorIndex: 9 });
+    assert.equal(world.isRoomOpen('501'), false, 'Room 501 must stay closed when checked into 502');
+
+    // Checking into 501 allows opening and entering 501
+    gm.stay.checkIn('reception-a', '501');
+    gm.inspectOtherRoom({ room: '501', floorIndex: 9 });
+    assert.equal(world.isRoomOpen('501'), true, 'Checked-in room 501 should open');
+    assert.ok(gm.player.z > 4.0, 'Player should step inside checked-in room 501');
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});

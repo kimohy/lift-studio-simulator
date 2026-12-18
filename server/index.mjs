@@ -163,7 +163,11 @@ export async function createMultiplayerServer({
   const staticHandler = createStaticRequestHandler();
 
   const gameServer = new Server({
-    transport: new WebSocketTransport({ server: httpServer }),
+    transport: new WebSocketTransport({
+      server: httpServer,
+      pingInterval: 10000,
+      pingMaxRetries: 4,
+    }),
     greet,
     gracefullyShutdown: false,
     express: (app) => {

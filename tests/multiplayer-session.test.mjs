@@ -4,6 +4,7 @@ import { Client } from '@colyseus/sdk';
 import { createMultiplayerServer } from '../server/index.mjs';
 import { LiftController } from '../src/controller.js';
 import { HotelNPCSystem } from '../src/hotel-npcs.js';
+import { MultiplayerClient, RECONNECT_STORAGE_KEY } from '../src/net/multiplayer-client.js';
 import { isValidGeneratedNickname } from '../src/shared/nicknames.js';
 
 function waitFor(predicate, timeoutMs = 6000) {
@@ -220,4 +221,116 @@ test('HotelNPCSystem yields to any player in a multi-player array', () => {
   assert.equal(npc.moving, false);
   assert.equal(npc.x, 0);
   assert.equal(npc.z, 12);
+});
+
+test('MultiplayerClient recovers logged-in sessions on drop and resumes from sessionStorage', async (t) => {
+  const srv = await createMultiplayerServer({ port: 0, host: '127.0.0.1', greet: false, dbPath: ':memory:' });
+  const httpBase = `http://127.0.0.1:${srv.port}`;
+  const wsBase = `ws://127.0.0.1:${srv.port}`;
+
+  const storageMap = new Map();
+  const prevStorage = globalThis.sessionStorage;
+  Object.defineProperty(globalThis, 'sessionStorage', {
+    configurable: true,
+    value: {
+      getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+      setItem: (k, v) => storageMap.set(k, String(v)),
+      removeItem: (k) => storageMap.delete(k),
+    },
+  });
+
+  const clientsToCleanup = [];
+  t.after(async () => {
+    for (const c of clientsToCleanup) {
+      await c.leave({ silent: true }).catch(() => {});
+    }
+    if (prevStorage === undefined) {
+      delete globalThis.sessionStorage;
+    } else {
+      Object.defineProperty(globalThis, 'sessionStorage', {
+        configurable: true,
+        value: prevStorage,
+      });
+    }
+    await srv.close();
+  });
+
+  // Register a member user and obtain authToken
+  const regRes = await fetch(`${httpBase}/api/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: 'reconnect-member@example.com',
+      password: 'Password123!',
+      nickname: '재접속테스터',
+    }),
+  });
+  assert.equal(regRes.status, 201);
+  const { authToken } = await regRes.json();
+  assert.ok(authToken);
+
+  // 1. quickJoin sets _reconnectStop === false and connects as member
+  const statuses1 = [];
+  const mp1 = new MultiplayerClient({
+    endpoint: wsBase,
+    onStateChange: (status) => statuses1.push(status),
+  });
+  clientsToCleanup.push(mp1);
+
+  await mp1.quickJoin(0, null, { authToken });
+  await waitFor(() => mp1.status === 'connected' && mp1.selfPlayer);
+  assert.equal(mp1._reconnectStop, false);
+  assert.equal(mp1.selfPlayer.isMember, true);
+
+  const origRoomId = mp1.roomId;
+  const origSessionId = mp1.sessionId;
+  const origRoomCode = mp1.roomCode;
+
+  // Verify sessionStorage saved reconnect payload
+  const storedRaw = globalThis.sessionStorage.getItem(RECONNECT_STORAGE_KEY);
+  assert.ok(storedRaw);
+  const stored = JSON.parse(storedRaw);
+  assert.ok(stored.reconnectionToken);
+  assert.equal(stored.roomCode, origRoomCode);
+
+  // 2. Simulate abnormal drop -> enters 'reconnecting' and automatically recovers to 'connected'
+  statuses1.length = 0;
+  await mp1.room.leave(false);
+  await waitFor(() => statuses1.includes('reconnecting') && mp1.status === 'connected', 8000);
+  assert.equal(mp1.roomId, origRoomId);
+  assert.equal(mp1.sessionId, origSessionId);
+  assert.equal(mp1.selfPlayer.isMember, true);
+  assert.equal(mp1._reconnectStop, false);
+
+  // 3. Simulate page reload: drop mp1's underlying socket and resume from a fresh MultiplayerClient
+  mp1._reconnectStop = true;
+  const droppedSocketRoom = mp1.room;
+  mp1.room = null; // Prevent mp1.onLeave from clearing sessionStorage or starting its own loop
+  await droppedSocketRoom.leave(false);
+
+  const mp2 = new MultiplayerClient({ endpoint: wsBase });
+  clientsToCleanup.push(mp2);
+
+  const resumed = await mp2.tryResumeFromStorage({ expectedRoomCode: origRoomCode });
+  assert.ok(resumed, 'expected tryResumeFromStorage to return resumed room');
+  await waitFor(() => mp2.status === 'connected' && mp2.selfPlayer);
+  assert.equal(mp2.roomId, origRoomId);
+  assert.equal(mp2.sessionId, origSessionId);
+  assert.equal(mp2.selfPlayer.isMember, true);
+
+  // 4. Expired reconnect token returns null and clears storage
+  const mp3 = new MultiplayerClient({ endpoint: wsBase });
+  clientsToCleanup.push(mp3);
+  globalThis.sessionStorage.setItem(
+    RECONNECT_STORAGE_KEY,
+    JSON.stringify({
+      reconnectionToken: 'expired:token',
+      roomCode: origRoomCode,
+      isPrivate: false,
+      savedAt: Date.now() - 60_000,
+    })
+  );
+  const expiredResult = await mp3.tryResumeFromStorage({ maxAgeMs: 28000 });
+  assert.equal(expiredResult, null);
+  assert.equal(globalThis.sessionStorage.getItem(RECONNECT_STORAGE_KEY), null);
 });

@@ -105,9 +105,58 @@ export class MultiplayerClient {
     } catch {}
   }
 
-  async quickJoin(avatarPreset = 0, guestToken = null, { avatarConfig = null, authToken = null } = {}) {
-    this._reconnectStop = false;
+  readReconnectToken() {
+    try {
+      if (typeof sessionStorage === 'undefined') return null;
+      const raw = sessionStorage.getItem(RECONNECT_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed.reconnectionToken !== 'string' || !parsed.reconnectionToken) {
+        return null;
+      }
+      return {
+        reconnectionToken: parsed.reconnectionToken,
+        roomCode: parsed.roomCode || null,
+        isPrivate: Boolean(parsed.isPrivate),
+        savedAt: Number(parsed.savedAt) || 0,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async tryResumeFromStorage({ expectedRoomCode = null, maxAgeMs = 28000 } = {}) {
+    const saved = this.readReconnectToken();
+    if (!saved) return null;
+    if (!saved.savedAt || Date.now() - saved.savedAt > maxAgeMs) {
+      this.clearReconnectToken();
+      return null;
+    }
+    if (expectedRoomCode && saved.roomCode && saved.roomCode !== expectedRoomCode) {
+      return null;
+    }
+
     await this.leave({ silent: true });
+    this._reconnectStop = false;
+    this.setStatus('reconnecting', '이전 멀티세션에 재연결하는 중...');
+    try {
+      const room = await this.ensureClient().reconnect(saved.reconnectionToken);
+      if (this._reconnectStop) {
+        await room.leave(true).catch(() => {});
+        return null;
+      }
+      this._attachRoom(room);
+      return room;
+    } catch {
+      this.clearReconnectToken();
+      this.setStatus('offline');
+      return null;
+    }
+  }
+
+  async quickJoin(avatarPreset = 0, guestToken = null, { avatarConfig = null, authToken = null } = {}) {
+    await this.leave({ silent: true });
+    this._reconnectStop = false;
     this.setStatus('connecting', '공개 세션에 입장하는 중...');
     const client = this.ensureClient();
     const room = await client.joinOrCreate('lift', {
@@ -122,8 +171,8 @@ export class MultiplayerClient {
   }
 
   async createPrivateRoom(avatarPreset = 0, guestToken = null, { avatarConfig = null, authToken = null } = {}) {
-    this._reconnectStop = false;
     await this.leave({ silent: true });
+    this._reconnectStop = false;
     this.setStatus('connecting', '비공개 방을 생성하는 중...');
     const client = this.ensureClient();
     const room = await client.create('lift', {
@@ -146,8 +195,8 @@ export class MultiplayerClient {
       throw new Error('6자리 방 코드를 입력해 주세요.');
     }
 
-    this._reconnectStop = false;
     await this.leave({ silent: true });
+    this._reconnectStop = false;
     this.setStatus('connecting', `코드 ${cleaned} 세션을 찾는 중...`);
 
     const base = wsToHttpBase(this.getEndpoint());
@@ -179,7 +228,7 @@ export class MultiplayerClient {
   }
 
   saveProfile({ stay = undefined, room = undefined, avatarPreset = undefined, avatarConfig = undefined, force = false } = {}) {
-    if (!this.room || this.status !== 'connected') return false;
+    if (!this.room || !['connected', 'connecting', 'reconnecting'].includes(this.status)) return false;
     this.room.send('saveProfile', { stay, room, avatarPreset, avatarConfig, force: Boolean(force) });
     return true;
   }
@@ -440,6 +489,7 @@ export class MultiplayerClient {
   }
 
   _attachRoom(room) {
+    this._reconnectStop = false;
     this.room = room;
     this.sessionId = room.sessionId;
     this.roomId = room.roomId;

@@ -86,6 +86,7 @@ let selectedAvatarConfig = profileStore.getAvatarConfig();
 let selectedAvatarPreset = selectedAvatarConfig.preset;
 let currentUser = null;
 let currentAuthToken = null;
+let authInitPromise = Promise.resolve();
 let googleOAuthEnabled = false;
 let authDialogMode = 'login';
 let studioDraftConfig = null;
@@ -1004,22 +1005,37 @@ try {
   window.addEventListener('pagehide', () => {
     if (game) {
       profileStore.save(game.stay, game.room);
-      const token = mpClient?.guestToken || profileStore.getGuestToken();
-      if (token && mpClient?.status === 'connected') {
-        mpClient.flushProfileHttp({
-          token,
-          stay: game.stay.toJSON(),
-          room: game.room.toJSON(),
-          avatarPreset: selectedAvatarPreset,
-          avatarConfig: selectedAvatarConfig,
+      if (currentUser) {
+        fetch('/api/auth/profile', {
+          method: 'PUT',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            stay: game.stay.toJSON(),
+            room: game.room.toJSON(),
+            avatarPreset: selectedAvatarPreset,
+            avatarConfig: selectedAvatarConfig,
+          }),
           keepalive: true,
-        });
+        }).catch(() => {});
+      } else {
+        const token = mpClient?.guestToken || profileStore.getGuestToken();
+        if (token && mpClient?.status === 'connected') {
+          mpClient.flushProfileHttp({
+            token,
+            stay: game.stay.toJSON(),
+            room: game.room.toJSON(),
+            avatarPreset: selectedAvatarPreset,
+            avatarConfig: selectedAvatarConfig,
+            keepalive: true,
+          });
+        }
       }
     }
   });
   view
     .load()
-    .then(() => {
+    .then(async () => {
       if ($('game-toggle')) $('game-toggle').disabled = false;
       game.enter();
       const params = new URLSearchParams(window.location.search);
@@ -1027,12 +1043,25 @@ try {
         setStartWing('mall');
         game.startMallExperience('mall-atrium');
       }
+      await authInitPromise;
       const urlCode = cleanSessionCode(params.get('room') || params.get('code'));
-      if (urlCode && !mpAutoAttempted) {
-        mpAutoAttempted = true;
-        if ($('welcome-code-input')) $('welcome-code-input').value = urlCode;
-        if ($('mp-code-input')) $('mp-code-input').value = urlCode;
-        runMultiplayerJoin('code', { code: urlCode, fromShareLink: true });
+      if (!mpAutoAttempted) {
+        const savedReconnect = mpClient.readReconnectToken();
+        const resumed = await mpClient.tryResumeFromStorage({ expectedRoomCode: urlCode || null });
+        if (resumed) {
+          mpAutoAttempted = true;
+        } else if (urlCode) {
+          mpAutoAttempted = true;
+          if ($('welcome-code-input')) $('welcome-code-input').value = urlCode;
+          if ($('mp-code-input')) $('mp-code-input').value = urlCode;
+          const joined = await runMultiplayerJoin('code', { code: urlCode, fromShareLink: true });
+          if (!joined) {
+            syncRoomUrl(null);
+            if (savedReconnect && savedReconnect.roomCode === urlCode && !savedReconnect.isPrivate) {
+              await runMultiplayerJoin('quick');
+            }
+          }
+        }
       }
     })
     .catch((error) => {
@@ -1674,9 +1703,10 @@ async function runMultiplayerJoin(mode, { code = '', fromShareLink = false } = {
         : '⚡ 공개 세션에 연결하는 중...';
   renderMultiplayerHUD();
 
-  const JOIN_TIMEOUT_MS = 5000;
+  const JOIN_TIMEOUT_MS = 10000;
   let timer = null;
   try {
+    await authInitPromise;
     const joinOpts = {
       avatarConfig: selectedAvatarConfig,
       authToken: currentAuthToken,
@@ -2875,7 +2905,7 @@ if ($('studio-apply-btn')) {
   };
 }
 
-void initAuth();
+authInitPromise = initAuth().catch(() => {});
 if ($('welcome-wing-hotel')) $('welcome-wing-hotel').onclick = () => setStartWing('hotel');
 if ($('welcome-wing-mall')) $('welcome-wing-mall').onclick = () => setStartWing('mall');
 if ($('welcome-code-input')) {
